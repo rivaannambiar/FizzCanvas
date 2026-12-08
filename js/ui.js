@@ -35,7 +35,8 @@ UI.openDoc = d => {
 function setDoc(d) {
   if (S.doc && S.doc !== d) { saveNow(); S.doc.view = { zoom: S.zoom, ox: S.ox, oy: S.oy }; }
   if (S.playing) UI.stopPlay();
-  S.doc = d; S.sel = null; S.stroke = null; S.preview = null; S.cropRect = null; S.guides = [];
+  S.doc = d; S.sel = null; S.stroke = null; S.preview = null; S.cropRect = null; S.guides = []; S.multi.clear(); S.maskEdit = false; S.penL = null;
+  d.frames.forEach(f => f.layers.forEach(ensureFx));
   if (d.mode === 'game' && d.pixel && !['Retro 16', 'Handheld', 'Forest', 'Ocean', 'Skin tones', 'Neon night'].includes(S.o.palette)) S.o.palette = 'Retro 16';
   if (d.mode === 'comic' && S.o.palette === 'Retro 16' && !d.pixel) S.o.palette = 'Comic ink';
   if (d.mode === 'thumb' && !d.pixel && S.o.palette === 'Retro 16') S.o.palette = 'Thumbnail pop';
@@ -60,7 +61,7 @@ function renderMode() { $$('#modeSeg button').forEach(b => b.classList.toggle('o
 UI.saved = () => { const s = $('#savedTag'); s.classList.add('show'); clearTimeout(s._t); s._t = setTimeout(() => s.classList.remove('show'), 1600); };
 
 /* ---------- toolbar ---------- */
-const TOOL_GROUPS = [['move', 'select', 'lasso', 'wand', 'crop'], ['brush', 'pencil', 'eraser', 'fill', 'gradient', 'picker'], ['clone', 'retouch'], ['text', 'shape', 'bubble', 'panel'], ['hand', 'zoom']];
+const TOOL_GROUPS = [['move', 'select', 'lasso', 'qsel', 'wand', 'crop'], ['brush', 'pencil', 'eraser', 'fill', 'gradient', 'picker'], ['clone', 'heal', 'retouch'], ['text', 'pen', 'shape', 'bubble', 'panel'], ['hand', 'zoom']];
 function buildToolbar() {
   $('#tools').innerHTML = TOOL_GROUPS.map(g => g.map(t => `<button class="tool" data-tool="${t}" data-tip="${TOOLS[t].n}  ·  ${TOOLS[t].k}" aria-label="${TOOLS[t].n}">${ic(TOOLS[t].i)}</button>`).join('')).join('<hr>');
   icons();
@@ -86,18 +87,23 @@ UI.toolOpts = () => {
   const selBtns = S.sel ? o_btn('Lift to layer', 'lift', 'square-arrow-out-up-right') + o_btn('Delete pixels', 'clearSel', 'trash-2') + o_btn('Fill', 'fillSel', 'paint-bucket') + o_btn('Crop to it', 'cropSel', 'crop') + o_btn('Invert', 'invertSel', 'flip-vertical') + o_btn('Deselect', 'deselect', 'x') : '';
   const sz = px ? o_rng('Size', 'size', 1, 16, 1) : o_rng('Size', 'size', 1, 400, 1);
   const mirror = o_chk('Mirror ↔', 'mirrorX') + o_chk('Mirror ↕', 'mirrorY');
+  const mt = maskTarget && maskTarget(); if (mt && ['brush', 'pencil', 'eraser', 'gradient'].includes(t)) h += `<span class="mtag">${ic('venetian-mask')}Editing the mask of “${esc(mt.name)}” · Brush hides · Eraser reveals · Gradient fades<button data-act="maskOff">Done</button></span>`;
+  const multiBtns = S.multi && S.multi.size ? '<i class="osep"></i>' + [['l', 'align-start-vertical'], ['cx', 'align-center-vertical'], ['r', 'align-end-vertical'], ['t', 'align-start-horizontal'], ['cy', 'align-center-horizontal'], ['b', 'align-end-horizontal'], ['dh', 'align-horizontal-distribute-center'], ['dv', 'align-vertical-distribute-center']].map(([k, i]) => o_btn('', 'am:' + k, i)).join('') + o_btn('Group', 'group', 'group') : '';
   switch (t) {
-    case 'move': h += o_chk('Click to pick layer', 'autoSel') + o_chk('Snap', 'snap') + '<i class="osep"></i>' + o_btn('', 'alignCx', 'align-center-horizontal') + o_btn('', 'alignCy', 'align-center-vertical') + o_btn('Flip', 'flipX', 'flip-horizontal') + o_btn('Rotate 90°', 'rot90', 'rotate-cw') + selBtns; break;
-    case 'brush': h += o_sel('Brush', 'brush', [['round', 'Round'], ['soft', 'Soft airbrush'], ['marker', 'Marker'], ['spray', 'Spray'], ['chalk', 'Chalk'], ['pixel', 'Pixel']]) + sz + o_rng('Opacity', 'opacity', 1, 100, 1, 'pct') + o_rng('Hardness', 'hard', 0, 100, 1, 'pct') + o_chk('Pen pressure', 'pressure') + mirror + selBtns; break;
+    case 'move': h += o_chk('Click to pick layer', 'autoSel') + o_chk('Snap', 'snap') + '<i class="osep"></i>' + o_btn('', 'alignCx', 'align-center-horizontal') + o_btn('', 'alignCy', 'align-center-vertical') + o_btn('Flip', 'flipX', 'flip-horizontal') + o_btn('Rotate 90°', 'rot90', 'rotate-cw') + (AL() && AL().type === 'raster' ? o_btn('Transform paint', 'toPic', 'scaling') : '') + multiBtns + selBtns + '<span class="ohint">Shift + click to pick several</span>'; break;
+    case 'brush': h += o_sel('Brush', 'brush', [['round', 'Round'], ['soft', 'Soft airbrush'], ['marker', 'Marker'], ['spray', 'Spray'], ['chalk', 'Chalk'], ['glow', 'Glow'], ['neon', 'Neon light'], ['sparkle', 'Sparkles'], ['scatter', 'Particles'], ['pixel', 'Pixel']]) + sz + o_rng('Opacity', 'opacity', 1, 100, 1, 'pct') + o_rng('Hardness', 'hard', 0, 100, 1, 'pct') + o_chk('Pen pressure', 'pressure') + mirror + selBtns; break;
     case 'pencil': h += o_rng('Size', 'size', 1, 16, 1) + o_rng('Opacity', 'opacity', 1, 100, 1, 'pct') + mirror + selBtns; break;
     case 'eraser': h += sz + o_rng('Opacity', 'opacity', 1, 100, 1, 'pct') + (px ? '' : o_rng('Hardness', 'hard', 0, 100, 1, 'pct')) + mirror + selBtns; break;
     case 'fill': h += o_rng('Tolerance', 'tol', 0, 255, 1) + o_chk('Only touching area', 'contig') + o_sel('Look at', 'sample', [['layer', 'This layer'], ['all', 'All layers']]) + o_rng('Opacity', 'opacity', 1, 100, 1, 'pct') + selBtns; break;
-    case 'gradient': h += o_sel('Type', 'grad', [['linear', 'Straight'], ['radial', 'Circle']]) + o_chk('Fade to see-through', 'gradT') + o_rng('Opacity', 'opacity', 1, 100, 1, 'pct') + selBtns; break;
+    case 'gradient': h += o_sel('Type', 'grad', [['linear', 'Straight'], ['radial', 'Circle'], ['conic', 'Sweep'], ['reflect', 'Mirrored']]) + o_sel('Colors', 'gpre', Object.keys(GRAD_PRESETS).map(k => [k, k])) + o_rng('Opacity', 'opacity', 1, 100, 1, 'pct') + selBtns; break;
     case 'select': h += o_sel('Shape', 'selShape', [['rect', 'Rectangle'], ['ellipse', 'Ellipse']]) + o_sel('Mode', 'selMode', [['new', 'New'], ['add', 'Add'], ['sub', 'Subtract']]) + o_btn('All', 'selAll', 'maximize') + selBtns; break;
     case 'lasso': h += o_sel('Mode', 'selMode', [['new', 'New'], ['add', 'Add'], ['sub', 'Subtract']]) + selBtns; break;
     case 'wand': h += o_rng('Tolerance', 'tol', 0, 255, 1) + o_chk('Only touching area', 'contig') + o_sel('Look at', 'sample', [['layer', 'This layer'], ['all', 'All layers']]) + o_sel('Mode', 'selMode', [['new', 'New'], ['add', 'Add'], ['sub', 'Subtract']]) + selBtns; break;
     case 'crop': h += S.cropRect ? o_btn('Apply crop', 'applyCrop', 'check', 'pri') + o_btn('Cancel', 'cancelCrop', 'x') : '<span class="ohint">Drag over the area you want to keep</span>' + o_btn('Trim empty edges', 'trim', 'scissors'); break;
     case 'picker': h += `<span class="ohint">Main color <b id="fgHex">${S.fg.toUpperCase()}</b> · Alt + click for second color</span>`; break;
+    case 'heal': h += sz + '<span class="ohint">Paint over what you want gone — it blends in when you let go</span>' + selBtns; break;
+    case 'qsel': h += sz + o_sel('Mode', 'selMode', [['new', 'New'], ['add', 'Add'], ['sub', 'Subtract']]) + o_btn('Select subject (AI)', 'selSubject', 'scan-face') + selBtns; break;
+    case 'pen': h += (S.penL ? o_btn('Finish path', 'finishPen', 'check', 'pri') : '<span class="ohint">Click to place points · drag to curve · click the first point to close</span>') + (AL() && AL().type === 'path' ? o_btn('Path to selection', 'pathSel', 'square-dashed') : ''); break;
     case 'clone': h += sz + o_rng('Opacity', 'opacity', 1, 100, 1, 'pct') + `<span class="ohint">${S.cloneSrc ? 'Source set' : 'Alt + click to set source'}</span>`; break;
     case 'retouch': h += o_sel('Effect', 'retouch', [['smudge', 'Smudge'], ['blur', 'Blur'], ['sharpen', 'Sharpen'], ['dodge', 'Lighten'], ['burn', 'Darken'], ['sat', 'More color'], ['desat', 'Less color']]) + sz + o_rng('Strength', 'strength', 5, 100, 1, 'pct'); break;
     case 'text': h += '<span class="ohint">Click the canvas to add text · Ready-made looks are in Assets</span>' + o_btn('Text styles', 'tabAssets', 'sparkles'); break;
@@ -116,53 +122,70 @@ function renderSide() {
   $('#ptabs').innerHTML = PTABS.map(([k, n, i]) => `<button data-pt="${k}" class="${S.ptab === k ? 'on' : ''}" title="${n}">${ic(i)}<span>${n}</span></button>`).join('');
   const b = $('#pbody'); b.scrollTop = 0;
   b.innerHTML = ({ props: propsHTML, fx: fxHTML, assets: assetsHTML, comic: comicHTML, game: gameHTML })[S.ptab]();
-  const L = AL(); if (S.ptab === 'props' || S.ptab === 'fx') { if (L) fill(b, L); } if (S.ptab === 'game' || S.ptab === 'comic') { fill(b, S.doc, 'd'); fill(b, S.o, 'o'); }
+  const L = AL(); if (S.ptab === 'props' || S.ptab === 'fx') { if (L) { ensureFx(L); fill(b, L); } }
+  if (S.ptab === 'assets') renderIcons(); if (S.ptab === 'game' || S.ptab === 'comic') { fill(b, S.doc, 'd'); fill(b, S.o, 'o'); }
   S._propsFor = L ? L.id + L.type : ''; icons();
   if (S.ptab === 'assets') paintAssetPreviews();
 }
 function syncSide() { const L = AL(); if (!L || S._propsFor !== L.id + L.type) return renderSide(); if (S.ptab === 'props' || S.ptab === 'fx') fill($('#pbody'), L); }
-const typeName = { raster: 'Paint layer', image: 'Picture', text: 'Text', shape: 'Shape', bubble: 'Speech bubble', panel: 'Comic panel' };
+const typeName = { raster: 'Paint layer', image: 'Picture', text: 'Text', shape: 'Shape', bubble: 'Speech bubble', panel: 'Comic panel', adjust: 'Adjustment', group: 'Group', icon: 'Icon', path: 'Pen path' };
+const gradUI = L => `<label class="chk"><input type="checkbox" data-gradtoggle ${L.grad ? 'checked' : ''}><span>Gradient fill</span></label>` + (L.grad ? `<div class="row3">${L.grad.map((c, i) => F.col(i ? (i === L.grad.length - 1 ? 'End' : 'Middle') : 'Start', 'grad.' + i)).join('')}</div>${F.rng('Gradient angle', 'gangle', 0, 360)}<label class="f"><span>Preset</span><select data-gpre><option value="">Choose…</option>${Object.keys(GRAD_PRESETS).filter(k => GRAD_PRESETS[k]).map(k => `<option>${k}</option>`).join('')}</select></label>` : '');
+function maskHTML(L) {
+  if (L.mask) return `<div class="sec"><div class="secH"><b>Mask</b><span class="chip">${L.mask.on ? 'on' : 'off'}</span></div><p class="tip">Brush hides, Eraser brings back, Gradient fades. Nothing is deleted.</p><div class="btns">${o_btn(S.maskEdit ? 'Stop editing mask' : 'Edit mask', 'maskEdit', 'venetian-mask', S.maskEdit ? 'pri' : '')}${o_btn(L.mask.on ? 'Turn off' : 'Turn on', 'mask:toggle', 'eye')}${o_btn('Invert', 'mask:invert', 'contrast')}${o_btn('Apply', 'mask:apply', 'check')}${o_btn('Delete', 'mask:del', 'trash-2')}</div></div>`;
+  return `<div class="sec"><div class="secH"><b>Mask</b></div><p class="tip">Hide parts of this layer without erasing them.</p><div class="btns">${o_btn('Add mask', 'addMask', 'venetian-mask')}${S.sel ? o_btn('From selection', 'maskSel', 'square-dashed') : ''}${['image', 'raster'].includes(L.type) ? o_btn('Cut out person (AI)', 'aiCut', 'scan-face') : ''}</div></div>`;
+}
 function propsHTML() {
   const L = AL(), d = S.doc; if (!L) return '<p class="empty">No layer selected.</p>';
   const panels = Ls().filter(l => l.type === 'panel' && l !== L);
   let h = `<div class="sec"><div class="secH"><b>${typeName[L.type]}</b><span class="chip">${esc(L.name)}</span></div>`;
+  if (L.type === 'adjust') { const A = ADJ[L.kind]; h += `<p class="tip">Changes everything below this layer. Add a mask to limit where.</p>` + (A.p.length ? A.p.map(q => q[2] === 'color' ? F.col(q[1], 'p.' + q[0]) : F.rng(q[1], 'p.' + q[0], q[2], q[3], q[5] || 1)).join('') : '<p class="tip">No settings — it just works.</p>'); }
+  if (L.type === 'group') h += `<p class="tip">${L.children.length} layers grouped. Move, resize, rotate and add effects to all of them at once.</p><div class="btns">${o_btn('Ungroup to edit', 'ungroup', 'ungroup')}</div>`;
+  if (L.type === 'icon') h += `<div class="row2">${F.col('Color', 'color')}${F.chk('Solid fill', 'solid')}</div>` + F.rng('Line weight', 'iw', 0.5, 4, 0.1) + gradUI(L) + `<div class="btns">${o_btn('Change icon', 'tabAssets', 'shapes')}</div>`;
+  if (L.type === 'path') h += `<div class="row2">${F.col('Stroke', 'stroke')}${F.num('Stroke width', 'sw')}</div><div class="row2">${F.col('Fill', 'fill')}${F.chk('No fill', 'noFill')}</div>${F.chk('Closed shape', 'closed')}${F.sel('Line ends', 'cap', [['round', 'Round'], ['butt', 'Flat'], ['square', 'Square']])}` + gradUI(L) + `<div class="btns">${o_btn('Edit points', 'tool:pen', 'pen-tool')}${o_btn('Make selection', 'pathSel', 'square-dashed')}</div>`;
   if (L.type === 'text') {
     h += `<textarea data-k="text" rows="3" placeholder="Type your text"></textarea>` + F.sel('Font', 'font', FONTS) +
       `<div class="row2">${F.num('Size', 'size')}${F.col('Color', 'color')}</div>` +
-      `<div class="segs" data-seg="align">${['left', 'center', 'right'].map(a => `<button data-v="${a}" class="${L.align === a ? 'on' : ''}">${ic('align-' + a)}</button>`).join('')}<button data-tg="bold" class="${L.bold ? 'on' : ''}">${ic('bold')}</button><button data-tg="italic" class="${L.italic ? 'on' : ''}">${ic('italic')}</button><button data-tg="caps" class="${L.caps ? 'on' : ''}" title="ALL CAPS">${ic('case-upper')}</button></div>` +
+      `<div class="segs" data-seg="align">${['left', 'center', 'right'].map(a => `<button data-v="${a}" class="${L.align === a ? 'on' : ''}">${ic('align-' + a)}</button>`).join('')}<button data-tg="bold" class="${L.bold ? 'on' : ''}">${ic('bold')}</button><button data-tg="italic" class="${L.italic ? 'on' : ''}">${ic('italic')}</button><button data-tg="caps" class="${L.caps ? 'on' : ''}" title="ALL CAPS">${ic('case-upper')}</button><button data-tg="under" class="${L.under ? 'on' : ''}" title="Underline">${ic('underline')}</button><button data-tg="strike" class="${L.strike ? 'on' : ''}" title="Strikethrough">${ic('strikethrough')}</button></div>` + F.rng('Arc / curve', 'arc', -100, 100) +
       `<div class="row2">${F.col('Outline', 'stroke')}${F.num('Outline width', 'sw')}</div>` + F.rng('Letter spacing', 'ls', -20, 80) + F.rng('Line height', 'lh', 0.6, 2, 0.05) +
-      `<div class="row2">${F.num('3D depth', 'extrude')}${F.col('3D color', 'exColor')}</div>` +
-      `<label class="chk"><input type="checkbox" data-gradtoggle ${L.grad ? 'checked' : ''}><span>Gradient fill</span></label>` + (L.grad ? `<div class="row2">${F.col('Top', 'grad.0')}${F.col('Bottom', 'grad.1')}</div>` : '');
+      `<div class="row2">${F.num('3D depth', 'extrude')}${F.col('3D color', 'exColor')}</div>` + gradUI(L);
   }
   if (L.type === 'shape') {
     h += F.sel('Shape', 'shape', SHAPES) + `<div class="row2">${F.col('Fill', 'fill')}${F.chk('No fill', 'noFill')}</div>` + `<div class="row2">${F.col('Outline', 'stroke')}${F.num('Outline width', 'sw')}</div>` +
-      (['round', 'ring'].includes(L.shape) ? F.rng(L.shape === 'ring' ? 'Ring thickness' : 'Corner radius', 'r', 0, 300) : '') + (['star', 'poly', 'burst'].includes(L.shape) ? F.rng('Points', 'n', 3, 16) : '') + (L.shape === 'star' ? F.rng('Star depth', 'inner', 0.1, 0.95, 0.01) : '') +
-      `<label class="chk"><input type="checkbox" data-gradtoggle ${L.grad ? 'checked' : ''}><span>Gradient fill</span></label>` + (L.grad ? `<div class="row2">${F.col('Top', 'grad.0')}${F.col('Bottom', 'grad.1')}</div>` : '');
+      (['round', 'ring'].includes(L.shape) ? F.rng(L.shape === 'ring' ? 'Ring thickness' : 'Corner radius', 'r', 0, 300) : '') + (['star', 'poly', 'burst'].includes(L.shape) ? F.rng('Points', 'n', 3, 16) : '') + (L.shape === 'star' ? F.rng('Star depth', 'inner', 0.1, 0.95, 0.01) : '') + gradUI(L);
   }
   if (L.type === 'bubble') h += `<textarea data-k="text" rows="3" placeholder="What do they say?"></textarea>` + F.sel('Bubble', 'kind', BUBBLES) + F.sel('Font', 'font', FONTS) + `<div class="row2">${F.num('Text size', 'size')}${F.col('Text color', 'color')}</div><div class="row2">${F.col('Fill', 'fill')}${F.col('Outline', 'stroke')}</div>` + F.rng('Outline width', 'sw', 0, 20) + F.chk('Bold text', 'bold') + '<p class="tip">Drag the yellow dot on the canvas to point the tail.</p>';
   if (L.type === 'panel') h += `<div class="row2">${F.col('Fill', 'fill')}${F.chk('No fill', 'noFill')}</div><div class="row2">${F.col('Border', 'stroke')}${F.num('Border width', 'sw')}</div>` + F.rng('Round corners', 'r', 0, 120) + `<p class="tip">With this panel selected, drop a photo, paste, or click art in Assets › My art — it fits inside and gets trimmed to the panel.</p>`;
-  if (L.type === 'image') h += F.chk('Crisp pixels (for pixel art)', 'pixel') + `<div class="btns">${o_btn('Remove background', 'f:removebg', 'eraser')}${o_btn('Real size', 'realSize', 'maximize-2')}</div>`;
-  if (L.type === 'raster') h += `<p class="tip">Paint with the brush, pencil, fill and gradient tools. ${L.locked ? 'This layer is locked in place.' : ''}</p><div class="btns">${o_btn('Remove background', 'f:removebg', 'eraser')}${o_btn('Auto enhance', 'f:auto', 'sparkles')}</div>`;
+  if (L.type === 'image') h += F.chk('Crisp pixels (for pixel art)', 'pixel') + `<div class="btns">${o_btn('Cut out person (AI)', 'aiCut', 'scan-face')}${o_btn('Remove plain background', 'f:removebg', 'eraser')}${o_btn('Real size', 'realSize', 'maximize-2')}</div>`;
+  if (L.type === 'raster') h += `<p class="tip">Paint with the brush, pencil, fill and gradient tools. ${L.locked ? 'This layer is locked in place.' : ''}</p><div class="btns">${o_btn('Cut out person (AI)', 'aiCut', 'scan-face')}${o_btn('Remove plain background', 'f:removebg', 'eraser')}${o_btn('Auto enhance', 'f:auto', 'sparkles')}${L.locked ? '' : o_btn('Transform', 'toPic', 'scaling')}</div>`;
   h += '</div><div class="sec"><div class="secH"><b>Layer</b></div>' + `<label class="f"><span>Name</span><input data-k="name" type="text"></label>` + F.rng('Opacity', 'opacity', 0, 100, 1, 'pct') + F.sel('Blend', 'blend', BLENDS);
   if (isObj(L)) h += `<div class="row2">${F.num('X', 'x')}${F.num('Y', 'y')}</div><div class="row2">${F.num('Width', 'w')}${F.num('Height', 'h')}</div>` + F.rng('Rotate', 'rot', -180, 180);
   if (L.type !== 'panel' && panels.length) h += `<label class="f"><span>Inside panel</span><select data-clip><option value="">Not in a panel</option>${panels.map(p => `<option value="${p.id}" ${L.clipTo === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`;
   h += `<div class="btns">${o_btn('Duplicate', 'dup', 'copy')}${o_btn('Delete', 'delLayer', 'trash-2')}${isObj(L) ? o_btn('To paint layer', 'rasterize', 'brush') : ''}</div></div>`;
-  return h;
+  return h + maskHTML(L);
 }
 function fxHTML() {
-  const L = AL(); if (!L) return '<p class="empty">Select a layer to add effects.</p>';
+  const L = AL(); if (!L) return '<p class="empty">Select a layer to add effects.</p>'; ensureFx(L);
+  if (L.type === 'adjust') return '<p class="empty">Adjustment layers change the layers below them. Pick a normal layer to add effects.</p>';
   const groups = {}; FILTERS.forEach(f => (groups[f.g] = groups[f.g] || []).push(f));
   return `<div class="sec"><div class="secH"><b>Layer effects</b><span class="chip">live</span></div>
     <div class="fxb">${F.chk('Drop shadow', 'fx.shadow.on')}<div class="fxin"><div class="row2">${F.num('X', 'fx.shadow.x')}${F.num('Y', 'fx.shadow.y')}</div>${F.rng('Blur', 'fx.shadow.blur', 0, 120)}<div class="row2">${F.col('Color', 'fx.shadow.color')}${F.rng('Strength', 'fx.shadow.a', 0, 100, 1, 'pct')}</div></div></div>
     <div class="fxb">${F.chk('Sticker outline', 'fx.stroke.on')}<div class="fxin">${F.rng('Width', 'fx.stroke.w', 1, 60)}${F.col('Color', 'fx.stroke.color')}</div></div>
-    <div class="fxb">${F.chk('Glow', 'fx.glow.on')}<div class="fxin">${F.rng('Size', 'fx.glow.blur', 2, 150)}${F.col('Color', 'fx.glow.color')}</div></div></div>
+    <div class="fxb">${F.chk('Outer glow', 'fx.glow.on')}<div class="fxin">${F.rng('Size', 'fx.glow.blur', 2, 150)}${F.col('Color', 'fx.glow.color')}</div></div>
+    <div class="fxb">${F.chk('Inner shadow', 'fx.inner.on')}<div class="fxin"><div class="row2">${F.num('X', 'fx.inner.x')}${F.num('Y', 'fx.inner.y')}</div>${F.rng('Blur', 'fx.inner.blur', 0, 80)}<div class="row2">${F.col('Color', 'fx.inner.color')}${F.rng('Strength', 'fx.inner.a', 0, 100, 1, 'pct')}</div></div></div>
+    <div class="fxb">${F.chk('Inner glow', 'fx.iglow.on')}<div class="fxin">${F.rng('Size', 'fx.iglow.blur', 1, 100)}<div class="row2">${F.col('Color', 'fx.iglow.color')}${F.rng('Strength', 'fx.iglow.a', 0, 100, 1, 'pct')}</div></div></div>
+    <div class="fxb">${F.chk('Bevel (3D edge)', 'fx.bevel.on')}<div class="fxin">${F.rng('Size', 'fx.bevel.size', 1, 60)}${F.rng('Strength', 'fx.bevel.a', 0, 100, 1, 'pct')}</div></div>
+    <div class="fxb">${F.chk('Color overlay', 'fx.overlay.on')}<div class="fxin"><div class="row2">${F.col('Color', 'fx.overlay.color')}${F.rng('Strength', 'fx.overlay.a', 0, 100, 1, 'pct')}</div></div></div>
+    <div class="fxb">${F.chk('Gradient overlay', 'fx.goverlay.on')}<div class="fxin"><div class="row2">${F.col('Start', 'fx.goverlay.c1')}${F.col('End', 'fx.goverlay.c2')}</div>${F.rng('Angle', 'fx.goverlay.angle', 0, 360)}${F.rng('Strength', 'fx.goverlay.a', 0, 100, 1, 'pct')}</div></div></div>
     <div class="sec"><div class="secH"><b>Adjust</b><button class="lnk" data-act="resetAdj">Reset</button></div>
     ${F.rng('Brightness', 'adj.b', 0, 200)}${F.rng('Contrast', 'adj.c', 0, 200)}${F.rng('Saturation', 'adj.s', 0, 300)}${F.rng('Hue', 'adj.h', -180, 180)}${F.rng('Blur', 'adj.blur', 0, 40)}${F.rng('Black & white', 'adj.gray', 0, 100)}${F.rng('Vintage', 'adj.sepia', 0, 100)}${F.rng('Invert', 'adj.inv', 0, 100)}
     <p class="tip">Adjustments never damage the layer — reset any time.</p></div>
-    ${Object.entries(groups).map(([g, fs]) => `<div class="sec"><div class="secH"><b>${g === 'Fix' ? 'Photo fixes' : g === 'Game' ? 'Game art filters' : g === 'Comic' ? 'Comic filters' : g}</b></div><div class="flist">${fs.map(f => `<button class="fbtn" data-act="f:${f.id}" title="${esc(f.d || '')}">${esc(f.n)}</button>`).join('')}</div></div>`).join('')}`;
+    <div class="sec"><div class="secH"><b>Adjustment layers</b><span class="chip">non-destructive</span></div><div class="flist">${Object.entries(ADJ).map(([k, A]) => `<button class="fbtn" data-adj="${k}">${A.n}</button>`).join('')}</div></div>
+    ${Object.entries(groups).map(([g, fs]) => `<div class="sec"><div class="secH"><b>${g === 'Fix' ? 'Photo fixes' : g === 'Game' ? 'Game art filters' : g === 'Comic' ? 'Comic filters' : g === 'Adjust' ? 'Adjustments (applied directly)' : g}</b></div><div class="flist">${fs.map(f => `<button class="fbtn" data-act="f:${f.id}" title="${esc(f.d || '')}">${esc(f.n)}</button>`).join('')}</div></div>`).join('')}`;
 }
 function assetsHTML() {
-  return `<div class="sec"><div class="secH"><b>Text styles</b><span class="chip">click to apply</span></div><div class="tgrid">${TSTYLES.map((t, i) => `<button class="tsty" data-ts="${i}"><canvas width="240" height="90"></canvas><span>${t.n}</span></button>`).join('')}</div></div>
+  return `<div class="sec"><div class="secH"><b>Icons</b><span class="chip">${allIcons().length || 'offline'} icons</span></div><input type="text" id="iconQ" placeholder="Search icons — cursor, hand, crop, star…" value="${esc(S.iconQ || '')}"><div id="icGrid" class="icgrid"></div></div>
+  <div class="sec"><div class="secH"><b>Light effects</b><span class="chip">uses main color</span></div><div class="flist">${LFX.map(l => `<button class="fbtn" data-lfx="${l.id}">${l.n}</button>`).join('')}</div></div>
+  <div class="sec"><div class="secH"><b>Text styles</b><span class="chip">click to apply</span></div><div class="tgrid">${TSTYLES.map((t, i) => `<button class="tsty" data-ts="${i}"><canvas width="240" height="90"></canvas><span>${t.n}</span></button>`).join('')}</div></div>
   <div class="sec"><div class="secH"><b>Stickers</b></div><div class="sgrid">${STICKERS.map((t, i) => `<button class="stk" data-st="${i}" title="${t.n}"><canvas width="120" height="90"></canvas><span>${t.n}</span></button>`).join('')}</div></div>
   <div class="sec"><div class="secH"><b>Shapes</b></div><div class="shgrid">${SHAPES.map(([k, n]) => `<button class="shp" data-sh="${k}" title="${n}"><canvas width="60" height="60"></canvas></button>`).join('')}</div></div>
   <div class="sec"><div class="secH"><b>Backgrounds</b><span class="chip">uses your 2 colors</span></div><div class="bgrid">${BGS.map(b => `<button class="bgb" data-bg="${b.id}"><canvas width="160" height="90"></canvas><span>${b.n}</span></button>`).join('')}</div></div>
@@ -170,6 +193,13 @@ function assetsHTML() {
 }
 function libHTML() { return S.lib.length ? S.lib.map(it => `<div class="lib" data-lib="${it.id}" title="Click to add “${esc(it.name)}”"><img alt="" src="${it.url}" class="${it.pixel ? 'px' : ''}"><span>${esc(it.name)}</span><button class="ib sm" data-libdel="${it.id}" aria-label="Remove">${ic('x')}</button></div>`).join('') : '<p class="empty">Nothing saved yet. Save art here, then drop it into any project — thumbnails, comics or sprites.</p>'; }
 UI.lib = () => { const g = $('#libGrid'); if (g) { g.innerHTML = libHTML(); icons(); } };
+function renderIcons() {
+  const g = $('#icGrid'); if (!g) return; const q = (S.iconQ || '').trim().toLowerCase();
+  const names = q ? allIcons().filter(n => n.includes(q.replace(/\s+/g, '-'))).slice(0, 84) : ICON_PICKS.filter(n => iconNode(n));
+  if (!names.length) { g.innerHTML = `<p class="empty">${allIcons().length ? 'No icons match that word.' : 'Icons need an internet connection the first time.'}</p>`; return; }
+  g.innerHTML = names.map(n => `<button class="icb" data-icon="${n}" title="${n}"><canvas width="36" height="36"></canvas></button>`).join('');
+  $$('canvas', g).forEach(cv => { const L = iconL(cv.parentElement.dataset.icon, 0, 0, 26, 26, { color: '#e8e8f2', iw: 2 }), c = g2(cv); c.translate(5, 5); paintIcon(c, L); });
+}
 function paintAssetPreviews() {
   $$('.tsty canvas').forEach((cv, i) => { const st = TSTYLES[i], c = g2(cv); c.clearRect(0, 0, 240, 90); const L = textL('Wow!', 0, 0, { size: 56 }); const fake = { doc: S.doc }; const o = st.o, s = 56;
     Object.assign(L, { font: o.font, color: o.color, grad: o.grad, stroke: o.stroke, sw: Math.round(s * o.sw), extrude: Math.round(s * (o.extrude || 0)), exColor: o.exColor || '#000', bold: !!o.bold, caps: !!o.caps });
@@ -209,10 +239,11 @@ function renderLayers() {
   const d = S.doc; if (!d) return; const list = Ls(), act = AL();
   $('#layers').innerHTML = list.slice().reverse().map(L => {
     const clip = L.clipTo && findIn(list, L.clipTo);
-    return `<div class="lrow ${act === L ? 'on' : ''} ${clip ? 'clip' : ''}" data-id="${L.id}" draggable="true">
+    const fxOn = L.fx && ['shadow', 'stroke', 'glow', ...STYLE_KEYS].some(k => L.fx[k] && L.fx[k].on);
+    return `<div class="lrow ${act === L ? 'on' : ''} ${S.multi.has(L.id) ? 'multi' : ''} ${clip ? 'clip' : ''}" data-id="${L.id}" draggable="true">
       <button class="ib sm" data-la="vis" aria-label="Show or hide">${ic(L.visible ? 'eye' : 'eye-off')}</button>
-      <canvas class="lth" width="52" height="38"></canvas>
-      <div class="lname"><span>${esc(L.name)}</span><small>${typeName[L.type]}${clip ? ' · in ' + esc(clip.name) : ''}${L.opacity < 1 ? ' · ' + Math.round(L.opacity * 100) + '%' : ''}</small></div>
+      <canvas class="lth ${L.type === 'adjust' ? 'adj' : ''}" width="52" height="38"></canvas>${L.mask ? `<canvas class="mth ${act === L && S.maskEdit ? 'on' : ''} ${L.mask.on ? '' : 'off'}" data-mk="1" width="38" height="38" title="Mask — click to edit it"></canvas>` : ''}
+      <div class="lname"><span>${esc(L.name)}</span><small>${L.type === 'group' ? L.children.length + ' layers' : typeName[L.type]}${clip ? ' · in ' + esc(clip.name) : ''}${L.opacity < 1 ? ' · ' + Math.round(L.opacity * 100) + '%' : ''}${fxOn ? ' · fx' : ''}</small></div>
       <button class="ib sm ${L.locked ? 'lk' : 'ul'}" data-la="lock" aria-label="Lock">${ic(L.locked ? 'lock' : 'lock-open')}</button></div>`;
   }).join('');
   icons(); drawThumbs();
@@ -220,7 +251,10 @@ function renderLayers() {
 }
 function drawThumbs() {
   const d = S.doc, list = Ls();
-  $$('#layers .lrow').forEach(r => { const L = findIn(list, r.dataset.id); if (!L) return; const cv = r.querySelector('canvas'), c = g2(cv), s = Math.min(cv.width / d.w, cv.height / d.h); c.clearRect(0, 0, cv.width, cv.height); c.save(); c.translate((cv.width - d.w * s) / 2, (cv.height - d.h * s) / 2); c.scale(s, s); c.imageSmoothingEnabled = !d.pixel; try { drawLayer(c, Object.assign(Object.create(L), { clipTo: null, opacity: 1, visible: true }), 1, list); } catch (e) {} c.restore(); });
+  $$('#layers .lrow').forEach(r => { const L = findIn(list, r.dataset.id); if (!L) return;
+    const mk = r.querySelector('.mth'); if (mk && L.mask) { const mc = g2(mk), m = L.mask.cv, s2 = Math.min(38 / m.width, 38 / m.height); mc.fillStyle = '#000'; mc.fillRect(0, 0, 38, 38); mc.drawImage(m, (38 - m.width * s2) / 2, (38 - m.height * s2) / 2, m.width * s2, m.height * s2); }
+    if (L.type === 'adjust') { const c = g2(r.querySelector('canvas')); c.clearRect(0, 0, 52, 38); c.fillStyle = '#2a2a37'; c.fillRect(0, 0, 52, 38); c.beginPath(); c.arc(26, 19, 12, 0, 7); c.fillStyle = '#fff'; c.fill(); c.beginPath(); c.arc(26, 19, 12, -Math.PI / 2, Math.PI / 2); c.fillStyle = '#111'; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.arc(26, 19, 12, 0, 7); c.stroke(); return; }
+    const cv = r.querySelector('canvas'), c = g2(cv), s = Math.min(cv.width / d.w, cv.height / d.h); c.clearRect(0, 0, cv.width, cv.height); c.save(); c.translate((cv.width - d.w * s) / 2, (cv.height - d.h * s) / 2); c.scale(s, s); c.imageSmoothingEnabled = !d.pixel; try { drawLayer(c, Object.assign(Object.create(L), { clipTo: null, opacity: 1, visible: true }), 1, list); } catch (e) {} c.restore(); });
 }
 UI.changed = full => {
   if (UI._chg) return; UI._chg = requestAnimationFrame(() => {
@@ -255,10 +289,10 @@ const MENUS = {
   File: [['New project', 'Home', showHome], ['Open image…', 'Ctrl+O', () => $('#fileIn').click()], ['Open project file…', '', () => $('#fileIn').click()], 0, ['Save project file', 'Ctrl+S', () => { saveNow(); Ops.saveProject(); }], ['Export…', 'Ctrl+Shift+E', () => openExport()], ['Send to another project…', 'Ctrl+Shift+S', () => openSend()], ['Preview as a video thumbnail', '', () => openFeed()], 0, ['Rename project', '', () => renameDoc()], ['Close project', '', () => closeDoc(S.doc)]],
   Edit: [['Undo', 'Ctrl+Z', undo], ['Redo', 'Ctrl+Shift+Z', redo], 0, ['Cut', 'Ctrl+X', () => Ops.copy(true)], ['Copy', 'Ctrl+C', () => Ops.copy(false)], ['Paste', 'Ctrl+V', () => Ops.paste()], 0, ['Fill with main color', 'Alt+Backspace', () => Ops.fillSel()], ['Outline selection', '', () => Ops.strokeSel(Math.max(2, Math.round(Math.min(S.doc.w, S.doc.h) / 200)))], ['Swap colors', 'X', swapColors], ['Reset colors', 'D', () => { S.fg = '#000000'; S.bg = '#ffffff'; UI.colors(); }], 0, ['Keyboard shortcuts', '?', () => openShortcuts()]],
   Image: [['Canvas size…', '', () => openSize('canvas')], ['Image size…', '', () => openSize('image')], ['Crop to selection', '', () => S.sel ? Ops.cropTo(S.sel.b) : toast('Select an area first')], ['Trim empty edges', '', () => Ops.trim()], 0, ['Rotate 90°', '', () => Ops.rotateCanvas()], ['Flip horizontal', '', () => Ops.flipCanvas('x')], ['Flip vertical', '', () => Ops.flipCanvas('y')]],
-  Layer: [['New paint layer', 'Ctrl+Shift+N', Ops.newLayer], ['Duplicate', 'Ctrl+J', Ops.dup], ['Delete', 'Del', () => Ops.del()], 0, ['Merge down', 'Ctrl+E', Ops.mergeDown], ['Flatten all', '', Ops.flatten], ['Convert to paint layer', '', () => Ops.rasterize()], 0, ['Put inside panel below', '', clipBelow], ['Take out of panel', '', () => { const L = AL(); if (L && L.clipTo) Ops.clipTo(L, null); }], 0, ['Bring forward', 'Ctrl+]', () => Ops.move(1)], ['Send backward', 'Ctrl+[', () => Ops.move(-1)], ['Flip layer horizontal', '', () => Ops.flipLayer('x')], ['Flip layer vertical', '', () => Ops.flipLayer('y')], ['Rotate layer 90°', '', () => Ops.rotateLayer(90)], ['Center on canvas', '', () => { Ops.align('cx'); Ops.align('cy'); }], 0, ['Save layer to My art', '', () => libSave('layer')]],
-  Select: [['Select all', 'Ctrl+A', Ops.selectAll], ['Deselect', 'Ctrl+D', Ops.deselect], ['Invert', 'Ctrl+Shift+I', Ops.invertSel], ['Select layer content', '', Ops.selectLayer], ['Soften edge', '', () => Ops.feather(Math.max(2, Math.round(Math.min(S.doc.w, S.doc.h) / 200)))], 0, ['Lift to its own layer', 'Ctrl+T', () => Ops.floatSel(false)], ['Copy to its own layer', 'Ctrl+Shift+J', () => Ops.floatSel(true)], ['Delete selected pixels', 'Del', Ops.clearSel]],
+  Layer: [['New paint layer', 'Ctrl+Shift+N', Ops.newLayer], ['New adjustment layer…', '', () => openAdjust()], ['Duplicate', 'Ctrl+J', Ops.dup], ['Delete', 'Del', () => Ops.delMany()], 0, ['Group layers', 'Ctrl+G', Ops.group], ['Ungroup', 'Ctrl+Shift+G', Ops.ungroup], ['Free transform paint layer', 'Ctrl+T', Ops.toPicture], 0, ['Add mask', '', () => Ops.addMask()], ['Mask from selection', '', () => Ops.addMask('sel')], ['Cut out person (AI)', '', Ops.aiCutout], ['Invert mask', '', () => Ops.maskOp('invert')], ['Apply mask', '', () => Ops.maskOp('apply')], ['Delete mask', '', () => Ops.maskOp('del')], 0, ['Merge down', 'Ctrl+E', Ops.mergeDown], ['Flatten all', '', Ops.flatten], ['Convert to paint layer', '', () => Ops.rasterize()], 0, ['Put inside panel below', '', clipBelow], ['Take out of panel', '', () => { const L = AL(); if (L && L.clipTo) Ops.clipTo(L, null); }], 0, ['Bring forward', 'Ctrl+]', () => Ops.move(1)], ['Send backward', 'Ctrl+[', () => Ops.move(-1)], ['Flip layer horizontal', '', () => Ops.flipLayer('x')], ['Flip layer vertical', '', () => Ops.flipLayer('y')], ['Rotate layer 90°', '', () => Ops.rotateLayer(90)], ['Center on canvas', '', () => { Ops.align('cx'); Ops.align('cy'); }], 0, ['Save layer to My art', '', () => libSave('layer')]],
+  Select: [['Select all', 'Ctrl+A', Ops.selectAll], ['Deselect', 'Ctrl+D', Ops.deselect], ['Invert', 'Ctrl+Shift+I', Ops.invertSel], ['Select subject (AI)', '', Ops.selectSubject], ['Select layer content', '', Ops.selectLayer], ['Select main color everywhere', '', Ops.selColor], ['Path to selection', '', Ops.pathToSel], 0, ['Grow', '', () => Ops.growSel(Math.max(2, Math.round(Math.min(S.doc.w, S.doc.h) / 150)))], ['Shrink', '', () => Ops.growSel(-Math.max(2, Math.round(Math.min(S.doc.w, S.doc.h) / 150)))], ['Border', '', () => Ops.borderSel(Math.max(2, Math.round(Math.min(S.doc.w, S.doc.h) / 150)))], ['Soften edge', '', () => Ops.feather(Math.max(2, Math.round(Math.min(S.doc.w, S.doc.h) / 200)))], 0, ['Lift to its own layer', 'Ctrl+T', () => Ops.floatSel(false)], ['Copy to its own layer', 'Ctrl+Shift+J', () => Ops.floatSel(true)], ['Delete selected pixels', 'Del', Ops.clearSel]],
   Filter: FILTERS.map(f => [f.n, '', () => UI.openFilter(f.id)]),
-  View: [['Zoom in', 'Ctrl+=', () => zoomAt(S.zoom * 1.25)], ['Zoom out', 'Ctrl+-', () => zoomAt(S.zoom / 1.25)], ['Fit on screen', 'Ctrl+0', fitView], ['Actual size', 'Ctrl+1', () => zoomAt(1)], 0, ['Pixel grid', '', () => togD('grid')], ['Rule of thirds', '', () => togD('thirds')], ['Video length corner', '', () => togD('safe')], ['Seamless tile preview', '', () => togD('tile')], ['Onion skin', '', () => togD('onion')], ['Timeline', '', () => togD('showTL')]],
+  View: [['History', 'Ctrl+H', () => openHistory()], 0, ['Zoom in', 'Ctrl+=', () => zoomAt(S.zoom * 1.25)], ['Zoom out', 'Ctrl+-', () => zoomAt(S.zoom / 1.25)], ['Fit on screen', 'Ctrl+0', fitView], ['Actual size', 'Ctrl+1', () => zoomAt(1)], 0, ['Pixel grid', '', () => togD('grid')], ['Rule of thirds', '', () => togD('thirds')], ['Video length corner', '', () => togD('safe')], ['Seamless tile preview', '', () => togD('tile')], ['Onion skin', '', () => togD('onion')], ['Timeline', '', () => togD('showTL')]],
   Help: [['Take the tour', '', startTour], ['Keyboard shortcuts', '?', () => openShortcuts()], ['About Fizz Canvas', '', () => modal(`<h3>Fizz Canvas</h3><p>A free photo editor for thumbnails, game art and comics — everything runs in your browser and your projects stay on this device.</p><p class="muted">Projects save automatically. Use File › Save project file to keep a backup or move it to another computer.</p>`)]]
 };
 function togD(k) { S.doc[k] = !S.doc[k]; if (k === 'grid' && S.doc[k] && !S.doc.pixel && S.zoom < 6) toast('Zoom in close to see the pixel grid'); renderTimeline(); req(); scheduleSave(); if (S.ptab === 'game') renderSide(); }
@@ -291,6 +325,7 @@ UI.openFilter = id => {
   C.querySelector('[data-x="apply"]').onclick = () => { clearTimeout(t); Ops.setPixels(L, orig); pushHist(); Ops.setPixels(L, Ops.runFilter(Fl, p, L, orig)); markChanged(true); closeModal(false); toast(Fl.n + ' applied'); };
   run();
 };
+function openAdjust() { const C = modal(`<h3>New adjustment layer</h3><p class="muted">Changes everything below it without touching your pixels. You can tweak or delete it any time.</p><div class="flist">${Object.entries(ADJ).map(([k, A]) => `<button class="fbtn" data-adj="${k}">${A.n}</button>`).join('')}</div>`); C.addEventListener('click', e => { if (e.target.closest('[data-adj]')) closeModal(false); }); }
 function openSize(kind) {
   const d = S.doc, C = modal(`<h3>${kind === 'canvas' ? 'Canvas size' : 'Image size'}</h3><p class="muted">${kind === 'canvas' ? 'Adds or cuts space around the edges without stretching anything.' : 'Stretches everything to the new size.'}</p>
     <div class="row2"><label class="f fn"><span>Width</span><input type="number" id="szW" value="${d.w}" min="1" max="8000"></label><label class="f fn"><span>Height</span><input type="number" id="szH" value="${d.h}" min="1" max="8000"></label></div>
@@ -303,7 +338,7 @@ function openSize(kind) {
   $('[data-x="ok"]', C).onclick = () => { const w = clamp(Math.round(+W.value), 1, 8000), h = clamp(Math.round(+Hh.value), 1, 8000); closeModal(false); if (kind === 'canvas') Ops.canvasSize(w, h); else Ops.scaleImage(w, h); };
 }
 function openShortcuts() {
-  const rows = Object.entries(TOOLS).map(([k, t]) => [t.n, t.k]).concat([['Undo / redo', 'Ctrl+Z / Ctrl+Shift+Z'], ['Brush size', '[ and ]'], ['Move around', 'Space + drag'], ['Zoom', 'Ctrl + scroll'], ['Swap colors', 'X'], ['Duplicate layer', 'Ctrl+J'], ['Merge down', 'Ctrl+E'], ['Lift selection', 'Ctrl+T'], ['Deselect', 'Ctrl+D'], ['Nudge', 'Arrow keys'], ['Export', 'Ctrl+Shift+E'], ['Save project file', 'Ctrl+S']]);
+  const rows = Object.entries(TOOLS).map(([k, t]) => [t.n, t.k]).concat([['Undo / redo', 'Ctrl+Z / Ctrl+Shift+Z'], ['Brush size', '[ and ]'], ['Move around', 'Space + drag'], ['Zoom', 'Ctrl + scroll'], ['Swap colors', 'X'], ['Duplicate layer', 'Ctrl+J'], ['Merge down', 'Ctrl+E'], ['Group / ungroup', 'Ctrl+G / Ctrl+Shift+G'], ['History', 'Ctrl+H'], ['Pick several layers', 'Shift + click'], ['Lift selection', 'Ctrl+T'], ['Deselect', 'Ctrl+D'], ['Nudge', 'Arrow keys'], ['Export', 'Ctrl+Shift+E'], ['Save project file', 'Ctrl+S']]);
   modal(`<h3>Keyboard shortcuts</h3><div class="kgrid">${rows.map(([a, b]) => `<span>${a}</span><kbd>${b}</kbd>`).join('')}</div>`, { wide: true });
 }
 function renameDoc(d = S.doc) {
@@ -323,7 +358,7 @@ function openExport() {
     <p class="exinfo" id="exInfo">Working out the size…</p>
     <div class="btns"><button class="btn primary" id="exGo">${ic('download')}Download image</button><button class="btn ghost" id="exCopy">${ic('clipboard-copy')}Copy</button></div>
     ${anim ? `<hr><b class="sub">Animation · ${d.frames.length} frames</b><div class="row2"><label class="f fn"><span>Sheet columns</span><input type="number" id="exCols" min="1" max="${d.frames.length}" value="${d.frames.length}"></label><label class="f fn"><span>Video seconds</span><input type="number" id="exSecs" min="1" max="30" value="${Math.max(2, Math.ceil(d.frames.length / d.fps * 3))}"></label></div>
-      <div class="btns"><button class="btn ghost" id="exSheet">${ic('grid-3x3')}Sprite sheet PNG</button><button class="btn ghost" id="exVid">${ic('clapperboard')}Video (WebM)</button></div>` : ''}
+      <div class="btns"><button class="btn ghost" id="exGif">${ic('image-play')}Animated GIF</button><button class="btn ghost" id="exSheet">${ic('grid-3x3')}Sprite sheet PNG</button><button class="btn ghost" id="exVid">${ic('clapperboard')}Video (WebM)</button></div>` : ''}
     <hr><button class="btn ghost" id="exProj">${ic('save')}Save project file (.json)</button></div></div>`, { wide: true });
   let tok = 0;
   const info = async () => {
@@ -339,6 +374,7 @@ function openExport() {
   $('#exCopy', C).onclick = async () => { try { const b = await Ops.exportBlob(Ops.renderExport(st.k, 'png'), 'png'); await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); toast('Copied — paste it anywhere'); } catch (e) { toast('Copying images isn’t allowed here — use Download'); } };
   $('#exProj', C).onclick = () => Ops.saveProject();
   if (anim) {
+    $('#exGif', C).onclick = async e => { const b = e.currentTarget; b.disabled = true; await sleep(30); try { saveFile(safeName(d.name) + '.gif', Ops.exportGif(Math.min(st.k, 4))); } catch (err) { console.error(err); toast('GIF export failed'); } b.disabled = false; };
     $('#exSheet', C).onclick = async () => { const cols = clamp(+$('#exCols', C).value || d.frames.length, 1, d.frames.length), cv = Ops.spriteSheet(st.k, cols); saveFile(`${safeName(d.name)}-sheet-${Math.round(d.w * st.k)}x${Math.round(d.h * st.k)}-${d.frames.length}f.png`, await Ops.exportBlob(cv, 'png')); };
     $('#exVid', C).onclick = async e => { const b = e.currentTarget; b.disabled = true; try { const v = await Ops.recordVideo(Math.max(1, st.k), clamp(+$('#exSecs', C).value || 3, 1, 30), p => { b.lastChild.textContent = ` Recording ${Math.round(p * 100)}%`; }); saveFile(safeName(d.name) + '.webm', v); } catch (err) { toast(err.message || 'Video export failed'); } b.disabled = false; b.lastChild.textContent = 'Video (WebM)'; };
   }
@@ -434,7 +470,16 @@ function bind() {
     const pt = t.closest('[data-pt]'); if (pt) { S.ptab = pt.dataset.pt; renderSide(); return; }
     const sw = t.closest('[data-sw]'); if (sw) return setColor('fg', sw.dataset.sw);
     const la = t.closest('[data-la]'); if (la) { const L = findIn(Ls(), la.closest('.lrow').dataset.id); pushHist(); if (la.dataset.la === 'vis') L.visible = !L.visible; else L.locked = !L.locked; markChanged(true); return; }
-    const lr = t.closest('.lrow'); if (lr) { S.doc.active = lr.dataset.id; UI.changed(true); req(); return; }
+    const lr = t.closest('.lrow'); if (lr) {
+      const id = lr.dataset.id, d = S.doc;
+      if (t.closest('[data-mk]')) { d.active = id; S.maskEdit = true; UI.changed(true); UI.toolOpts(); toast('Editing the mask — Brush hides, Eraser reveals'); return; }
+      if (e.shiftKey || e.ctrlKey || e.metaKey) { if (id === d.active) { const nx = [...S.multi][0]; if (nx) { S.multi.delete(nx); d.active = nx; } } else if (S.multi.has(id)) S.multi.delete(id); else { S.multi.add(d.active); d.active = id; S.multi.delete(id); } }
+      else { S.multi.clear(); if (d.active !== id) S.maskEdit = false; else if (S.maskEdit) S.maskEdit = false; d.active = id; }
+      UI.changed(true); UI.toolOpts(); req(); return;
+    }
+    const icb = t.closest('[data-icon]'); if (icb) { const L = AL(); if (L && L.type === 'icon') { pushHist('Change icon'); L.icon = icb.dataset.icon; L.name = L.icon.replace(/-/g, ' '); L._c = null; markChanged(true); } else Ops.addIcon(icb.dataset.icon); return; }
+    const lfx = t.closest('[data-lfx]'); if (lfx) return Ops.addLight(lfx.dataset.lfx);
+    const adj = t.closest('[data-adj]'); if (adj) return Ops.addAdjust(adj.dataset.adj);
     const ts = t.closest('[data-ts]'); if (ts) return Ops.textStyle(TSTYLES[+ts.dataset.ts]);
     const stk = t.closest('[data-st]'); if (stk) return Ops.sticker(STICKERS[+stk.dataset.st]);
     const sh = t.closest('[data-sh]'); if (sh) { S.o.shape = sh.dataset.sh; pushHist(); const d = S.doc, s = Math.min(d.w, d.h) * 0.3; const L = shapeL(sh.dataset.sh, (d.w - s) / 2, (d.h - s) / 2, s * (sh.dataset.sh === 'arrow' ? 1.6 : 1), sh.dataset.sh === 'line' ? Math.max(3, s / 16) : s, { fill: S.fg }); addLayer(L); markChanged(true); setTool('move'); return; }
@@ -456,9 +501,12 @@ function bind() {
     tabAssets: () => { S.ptab = 'assets'; renderSide(); }, tabComic: () => { S.ptab = 'comic'; renderSide(); },
     dup: Ops.dup, delLayer: () => Ops.del(), rasterize: () => Ops.rasterize(), resetAdj: () => { const L = AL(); pushHist(); L.adj = { ...baseL('x').adj }; markChanged(true); renderSide(); },
     realSize: () => { const L = AL(); pushHist(); const cx = L.x + L.w / 2, cy = L.y + L.h / 2; L.w = L.src.width; L.h = L.src.height; L.x = cx - L.w / 2; L.y = cy - L.h / 2; L._c = null; markChanged(true); },
+    maskOff: () => { S.maskEdit = false; UI.toolOpts(); UI.changed(true); }, maskEdit: () => { S.maskEdit = !S.maskEdit; UI.toolOpts(); renderSide(); UI.changed(true); if (S.maskEdit && !['brush', 'eraser', 'gradient', 'pencil'].includes(S.tool)) setTool('brush'); },
+    addMask: () => Ops.addMask(), maskSel: () => Ops.addMask('sel'), aiCut: () => Ops.aiCutout(), selSubject: () => Ops.selectSubject(), ungroup: Ops.ungroup, group: Ops.group, toPic: Ops.toPicture,
+    finishPen: () => finishPen(), pathSel: () => Ops.pathToSel(),
     libAll: () => libSave('all'), libLayer: () => libSave('layer'), addFrame: () => Ops.addFrame(false), blankFrame: () => Ops.addFrame(true), toggleTL: () => { togD('showTL'); renderSide(); }, export: openExport, send: openSend
   };
-  function act(a) { if (a.startsWith('f:')) return UI.openFilter(a.slice(2)); if (a.startsWith('bg:')) return Ops.addBg(a.slice(3)); if (a.startsWith('tool:')) return setTool(a.slice(5)); acts[a] && acts[a](); }
+  function act(a) { if (a.startsWith('mask:')) { Ops.maskOp(a.slice(5)); return renderSide(); } if (a.startsWith('am:')) return Ops.alignMany(a.slice(3)); if (a.startsWith('f:')) return UI.openFilter(a.slice(2)); if (a.startsWith('bg:')) return Ops.addBg(a.slice(3)); if (a.startsWith('tool:')) return setTool(a.slice(5)); acts[a] && acts[a](); }
   // property inputs
   $('#pbody').addEventListener('input', e => {
     const el = e.target; const L = AL(); if (!L || !S.doc) return;
@@ -477,6 +525,8 @@ function bind() {
     if (el.dataset.d) { S.doc[el.dataset.d] = readVal(el); if (el.dataset.d === 'gridSize') S.doc.gridSize = +el.value; const o = el.parentElement.querySelector('output'); if (o) o.textContent = el.value; if (el.dataset.d === 'onion') renderTimeline(); req(); scheduleSave(); return; }
     if (el.dataset.o) { S.o[el.dataset.o] = readVal(el); if (el.dataset.o === 'palette') { renderStatus(); renderSide(); } return; }
     if (el.hasAttribute('data-gradtoggle')) { pushHist(); L.grad = el.checked ? [L.type === 'text' ? '#ffe259' : S.fg, L.type === 'text' ? '#ff4e00' : S.bg] : null; L._c = null; req(); renderSide(); return; }
+    if (el.hasAttribute('data-gpre')) { if (!el.value) return; pushHist('Gradient'); L.grad = [...GRAD_PRESETS[el.value]]; L._c = null; req(); renderSide(); scheduleSave(); return; }
+    if (el.id === 'iconQ') { S.iconQ = el.value; renderIcons(); return; }
     if (el.hasAttribute('data-clip')) { Ops.clipTo(L, el.value); return; }
   });
   $('#pbody').addEventListener('change', e => { if (e.target.dataset.k) { markChanged(true); } });
@@ -494,7 +544,7 @@ function bind() {
   // top bar
   $('#homeBtn').onclick = showHome; $('#undoBtn').onclick = undo; $('#redoBtn').onclick = redo; $('#exportBtn').onclick = openExport; $('#sendBtn').onclick = openSend;
   $('#tabs').addEventListener('dblclick', e => { const t = e.target.closest('.dtab'); if (t) renameDoc(S.docs[+t.dataset.i]); });
-  $('#lAdd').onclick = Ops.newLayer; $('#lDup').onclick = Ops.dup; $('#lDel').onclick = () => Ops.del(); $('#lMerge').onclick = Ops.mergeDown; $('#lUp').onclick = () => Ops.move(1); $('#lDown').onclick = () => Ops.move(-1);
+  $('#lAdd').onclick = Ops.newLayer; $('#lDup').onclick = Ops.dup; $('#lDel').onclick = () => Ops.delMany(); $('#lMerge').onclick = Ops.mergeDown; $('#lUp').onclick = () => Ops.move(1); $('#lDown').onclick = () => Ops.move(-1);
   $('#zIn').onclick = () => zoomAt(S.zoom * 1.25); $('#zOut').onclick = () => zoomAt(S.zoom / 1.25); $('#zFit').onclick = fitView;
   $('#swap').onclick = swapColors; $('#fgSw').onclick = () => colorPop('fg'); $('#bgSw').onclick = () => colorPop('bg');
   $('#hOpen').onclick = () => $('#fileIn').click(); $('#hProj').onclick = () => $('#fileIn').click(); $('#hTour').onclick = startTour;
@@ -526,21 +576,22 @@ function colorPop(which) {
 }
 const isTyping = t => t && (t.tagName === 'INPUT' && !['range', 'checkbox', 'color', 'radio'].includes(t.type) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 function onKey(e) {
-  if (e.key === 'Escape') { if ($('#modal').classList.contains('in')) return closeModal(true); closeMenu(); if (S.cropRect || S.preview) { S.cropRect = null; S.preview = null; UI.toolOpts(); return; } if (S.sel) return Ops.deselect(); return; }
+  if (e.key === 'Escape') { if ($('#modal').classList.contains('in')) return closeModal(true); closeMenu(); if (S.penL) return finishPen(); if (S.maskEdit) { S.maskEdit = false; UI.toolOpts(); UI.changed(true); return; } if (S.cropRect || S.preview) { S.cropRect = null; S.preview = null; UI.toolOpts(); return; } if (S.sel) return Ops.deselect(); return; }
   if (isTyping(e.target) || !S.doc || UI.onHome() || $('#modal').classList.contains('in')) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (e.code === 'Space') { e.preventDefault(); if (!S.space) { S.space = true; V.stage.style.cursor = 'grab'; } return; }
   if (mod) {
     const map = {
       z: () => e.shiftKey ? redo() : undo(), y: redo, c: () => Ops.copy(false), x: () => Ops.copy(true), a: Ops.selectAll, d: Ops.deselect,
-      i: () => e.shiftKey && Ops.invertSel(), j: () => e.shiftKey ? Ops.floatSel(true) : (S.sel ? Ops.floatSel(true) : Ops.dup()), e: () => e.shiftKey ? openExport() : Ops.mergeDown(),
-      s: () => e.shiftKey ? openSend() : (saveNow(), Ops.saveProject()), o: () => $('#fileIn').click(), t: () => S.sel ? Ops.floatSel(false) : setTool('move'), n: () => e.shiftKey && Ops.newLayer(),
+      i: () => e.shiftKey && Ops.invertSel(), g: () => e.shiftKey ? Ops.ungroup() : Ops.group(), h: () => openHistory(), j: () => e.shiftKey ? Ops.floatSel(true) : (S.sel ? Ops.floatSel(true) : Ops.dup()), e: () => e.shiftKey ? openExport() : Ops.mergeDown(),
+      s: () => e.shiftKey ? openSend() : (saveNow(), Ops.saveProject()), o: () => $('#fileIn').click(), t: () => S.sel ? Ops.floatSel(false) : (AL() && AL().type === 'raster' ? Ops.toPicture() : setTool('move')), n: () => e.shiftKey && Ops.newLayer(),
       '0': fitView, '1': () => zoomAt(1), '=': () => zoomAt(S.zoom * 1.25), '+': () => zoomAt(S.zoom * 1.25), '-': () => zoomAt(S.zoom / 1.25), ']': () => Ops.move(1), '[': () => Ops.move(-1)
     };
     if (map[k]) { e.preventDefault(); map[k](); } return;
   }
   if (e.altKey && (k === 'backspace' || k === 'delete')) { e.preventDefault(); return Ops.fillSel(); }
-  if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (S.sel) return Ops.clearSel(); const L = AL(); if (L && isObj(L)) Ops.del(L); return; }
+  if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (S.penL) { const P = S.penL; P.pts.pop(); P._c = null; req(); return; } if (S.sel) return Ops.clearSel(); const L = AL(); if (S.multi.size) return Ops.delMany(); if (L && (isObj(L) || L.type === 'adjust')) Ops.del(L); return; }
+  if (k === 'enter' && S.penL) return finishPen();
   if (k === 'enter' && S.cropRect) return Ops.cropTo(S.cropRect);
   if (k === '[' || k === ']') { const step = S.doc.pixel || S.o.size < 10 ? 1 : Math.max(1, Math.round(S.o.size * 0.15)); S.o.size = clamp(S.o.size + (k === ']' ? step : -step), 1, S.doc.pixel ? 16 : 400); UI.toolOpts(); return; }
   if (k.startsWith('arrow')) { const L = AL(); if (!L || L.locked) return; e.preventDefault(); const s = e.shiftKey ? 10 : 1; touchHist(); if (k === 'arrowleft') L.x -= s; if (k === 'arrowright') L.x += s; if (k === 'arrowup') L.y -= s; if (k === 'arrowdown') L.y += s; markChanged(); syncSide(); return; }

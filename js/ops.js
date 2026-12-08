@@ -14,9 +14,9 @@ Ops.del = (L = AL()) => {
 Ops.reorder = (from, to) => { const list = Ls(); if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return; pushHist(); const [L] = list.splice(from, 1); list.splice(to, 0, L); markChanged(true); };
 Ops.move = dir => { const list = Ls(), i = list.indexOf(AL()); Ops.reorder(i, i + dir); };
 Ops.rasterize = (L = AL(), silent) => {
-  if (!L || L.type === 'raster') return L; if (!silent) pushHist();
+  if (!L || L.type === 'raster') return L; if (L.type === 'adjust') { toast('Adjustment layers can’t be painted — merge it down instead'); return L; } if (!silent) pushHist('To paint layer');
   const R = rasterL(L.name), op = L.opacity, bl = L.blend; L.opacity = 1; L.blend = 'source-over'; drawLayer(g2(R.canvas), L, 1); L.opacity = op; L.blend = bl;
-  R.opacity = op; R.blend = bl; const list = Ls(); list[list.indexOf(L)] = R; list.forEach(l => { if (l.clipTo === L.id) l.clipTo = null; });
+  R.opacity = op; R.blend = bl; const list = Ls(); const ix = list.indexOf(L); if (ix < 0) return R; list[ix] = R; list.forEach(l => { if (l.clipTo === L.id) l.clipTo = null; });
   if (S.doc.active === L.id) S.doc.active = R.id; if (!silent) { markChanged(true); toast('Converted to a paint layer'); } return R;
 };
 Ops.mergeDown = () => {

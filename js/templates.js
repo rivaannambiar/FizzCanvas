@@ -81,3 +81,45 @@ const TEMPLATES = [
     for (let i = 1; i < 6; i++) d.frames.push({ id: uid(), layers: d.frames[0].layers.map(l => { const c = cloneLayer(l, true); c.canvas = mkCanvas(512, 512); return c; }) });
     d.onion = true; return d; } }
 ];
+
+/* ---------- pro thumbnail templates ---------- */
+function T_icon(d, name, cx, cy, s, rot = 0, o = {}) { const L = iconL(name, cx * d.w - s / 2, cy * d.h - s / 2, s, s, Object.assign({ color: '#ffffff', solid: true, iw: 1.6, rot }, o)); L.fx.shadow = Object.assign(L.fx.shadow, { on: true, x: 0, y: Math.round(s * 0.05), blur: Math.round(s * 0.12), a: 0.6 }); return L; }
+function T_light(d, id, cx, cy, s, col) { const F2 = LFX.find(l => l.id === id), cv = mkCanvas(s, s); F2.f(g2(cv), s, col); const L = imageL(F2.n, cv, cx * d.w - s / 2, cy * d.h - s / 2, s, s); L.blend = 'screen'; return L; }
+function T_tag(d, text, cx, cy, w, h, fill, col, rot = 0, strike = false) {
+  const S2 = shapeL('round', cx * d.w - w / 2, cy * d.h - h / 2, w, h, { fill, r: Math.round(h * 0.12), rot }); S2.fx.shadow = Object.assign(S2.fx.shadow, { on: true, x: 0, y: 6, blur: 14, a: 0.5 });
+  if (strike) { const [o1, n1] = text.split('\n'); const A = textL(o1, 0, 0, { font: 'Inter', size: Math.round(h * 0.26), color: '#8fa3b5', sw: 0, strike: true, rot }), B = textL(n1, 0, 0, { font: 'Inter', bold: true, size: Math.round(h * 0.38), color: col, sw: 0, rot }); A.x = cx * d.w - A.w / 2; A.y = cy * d.h - h * 0.3 - A.h / 2 + h * 0.05; B.x = cx * d.w - B.w / 2; B.y = cy * d.h + h * 0.18 - B.h / 2; return [S2, A, B]; }
+  const T2 = textL(text, 0, 0, { font: 'Inter', bold: true, size: Math.round(h * 0.56), color: col, sw: 0, rot, lh: 1.1 }); T2.x = cx * d.w - T2.w / 2; T2.y = cy * d.h - T2.h / 2; return [S2, T2];
+}
+TEMPLATES.splice(6, 0,
+  { id: 'tt', cat: 'thumb', n: 'Tool showcase', sub: 'App tile + floating icons', tip: 'Swap the tile icon in Assets › Icons, or drop your own logo onto the tile.', make: () => {
+    const d = newDoc({ name: 'Tool showcase', mode: 'thumb', bg: '#0a0d1f' }); T_clear(d);
+    const tile = shapeL('round', d.w / 2 - 230, d.h / 2 - 230, 460, 460, { fill: '#ff5c8a', grad: ['#ff8fb1', '#e0306a'], gangle: 120, r: 110, name: 'App tile' });
+    Object.assign(tile.fx.shadow, { on: true, x: 0, y: 24, blur: 60, a: 0.7 }); Object.assign(tile.fx.bevel, { on: true, size: 14, a: 0.45 }); Object.assign(tile.fx.iglow, { on: true, blur: 30, color: '#ffffff', a: 0.25 });
+    const glyph = iconL('wand-sparkles', d.w / 2 - 150, d.h / 2 - 150, 300, 300, { color: '#1a0b14', iw: 2.2, name: 'Tile icon' });
+    T_push(d, T_bg(d, 'navy', '#2a5bd7', '#1b1f5c'), tile, glyph,
+      T_icon(d, 'pipette', 0.1, 0.17, 150, -12), T_icon(d, 'pen-tool', 0.08, 0.5, 150, 8), T_icon(d, 'crop', 0.12, 0.82, 140, 0),
+      T_icon(d, 'search', 0.9, 0.17, 150, 0), T_icon(d, 'hand', 0.91, 0.5, 150, 10), T_icon(d, 'paintbrush', 0.89, 0.82, 150, -20));
+    return d; } },
+  { id: 'tp', cat: 'thumb', n: 'Price drop', sub: 'Logo + sale tags + glow title', tip: 'Drop your logo onto the Logo spot, then double-click the tags to change the prices.', make: () => {
+    const d = newDoc({ name: 'Price drop', mode: 'thumb', bg: '#16181d' }); T_clear(d);
+    const spot = T_spot(d, 0.33, 0.06, 0.34, 0.6, { name: 'Logo spot', fill: '#1e2a3c', stroke: '#3d78c9', r: 160, sw: 6 });
+    const t = T_text(d, 'BIG SALE', { font: 'Russo One', size: 150, color: '#fff', grad: ['#f0fbff', '#6cc6ff'], sw: 0, ls: 8 }, 0.5, 0.84); Object.assign(t.fx.glow, { on: true, blur: 50, color: '#3aa0ff' });
+    T_push(d, T_bg(d, 'spot', '#26303d', '#0e1014'), spot,
+      ...T_tag(d, '-75%', 0.2, 0.2, 210, 84, '#4c6b22', '#beee3b', -4), ...T_tag(d, '-90%', 0.16, 0.38, 210, 84, '#4c6b22', '#beee3b', 3), ...T_tag(d, '-30%', 0.21, 0.56, 210, 84, '#4c6b22', '#beee3b', -2),
+      ...T_tag(d, '24,50€\n2,45€', 0.8, 0.2, 200, 96, '#1d2a38', '#c7d5e0', 3, true), ...T_tag(d, '59,99€\n41,99€', 0.83, 0.39, 200, 96, '#1d2a38', '#c7d5e0', -3, true), ...T_tag(d, '19,99€\n4,99€', 0.79, 0.58, 200, 96, '#1d2a38', '#c7d5e0', 2, true), t);
+    return d; } },
+  { id: 'tc', cat: 'thumb', n: 'Terminal tech', sub: 'Code background + glowing cursors', tip: 'Drop your logo onto the Logo spot — its glow is already set up.', make: () => {
+    const d = newDoc({ name: 'Terminal tech', mode: 'thumb', bg: '#000' }); T_clear(d);
+    const dim = shapeL('rect', 0, 0, d.w, d.h, { fill: '#000000', name: 'Darken' }); dim.opacity = 0.35;
+    const spot = T_spot(d, 0.36, 0.16, 0.28, 0.62, { name: 'Logo spot', fill: '#d9d4ff', stroke: '#ffffff', r: 140, sw: 0, rot: -6 });
+    Object.assign(spot.fx.glow, { on: true, blur: 70, color: '#ffffff' }); Object.assign(spot.fx.bevel, { on: true, size: 18, a: 0.5 });
+    const glowIcon = (n, x, y, s, r) => { const L = T_icon(d, n, x, y, s, r); L.fx.shadow.on = false; Object.assign(L.fx.glow, { on: true, blur: 40, color: '#ffffff' }); Object.assign(L.fx.stroke, { on: true, w: 6, color: '#000000' }); return L; };
+    T_push(d, T_bg(d, 'terminal', '#c77dff', '#000'), dim, spot, glowIcon('pen-tool', 0.14, 0.2, 170, 0), glowIcon('text-cursor', 0.86, 0.2, 170, 30), glowIcon('zoom-in', 0.1, 0.78, 160, 0), glowIcon('pointer', 0.86, 0.5, 170, -10), glowIcon('mouse-pointer-2', 0.82, 0.82, 150, 0));
+    return d; } },
+  { id: 'tg', cat: 'thumb', n: 'Glow reveal', sub: 'Photo + magic light + short question', tip: 'Drop a photo onto the Photo spot, then try the Particles brush or Filter › Disintegrate.', make: () => {
+    const d = newDoc({ name: 'Glow reveal', mode: 'thumb', bg: '#05070c' }); T_clear(d);
+    const t = T_text(d, 'is it real?', { font: 'Inter', size: 96, color: '#ffffff', sw: 0 }, 0.42, 0.16); Object.assign(t.fx.shadow, { on: true, x: 0, y: 4, blur: 20, a: 0.6 });
+    T_push(d, T_bg(d, 'navy', '#123a6b', '#05070c'), T_spot(d, 0.48, 0.12, 0.5, 0.88, { name: 'Photo spot', fill: '#1a1f2b', stroke: '#1a1f2b', r: 0, sw: 0 }),
+      T_light(d, 'particles', 0.2, 0.45, 560, '#4dd7ff'), T_light(d, 'orb', 0.2, 0.45, 300, '#9be7ff'), t);
+    return d; } }
+);

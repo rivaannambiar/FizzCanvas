@@ -28,13 +28,12 @@ const BLENDS = [['source-over', 'Normal'], ['multiply', 'Multiply'], ['screen', 
 
 const Ls = (d = S.doc) => d ? d.frames[d.fi].layers : [];
 const AL = () => { const L = Ls(); return L.find(l => l.id === S.doc.active) || L[L.length - 1] || null; };
-const isObj = L => L && L.type !== 'raster';
+const isObj = L => L && L.type !== 'raster' && L.type !== 'adjust';
 
 /* ---------- layer factories ---------- */
 function baseL(type, name) {
-  return { id: uid(), type, name, visible: true, locked: false, opacity: 1, blend: 'source-over', clipTo: null, ver: 0,
-    fx: { shadow: { on: false, x: 10, y: 10, blur: 18, color: '#000000', a: 0.6 }, stroke: { on: false, w: 10, color: '#ffffff' }, glow: { on: false, blur: 36, color: '#ffd23f' } },
-    adj: { b: 100, c: 100, s: 100, h: 0, blur: 0, gray: 0, sepia: 0, inv: 0 } };
+  return { id: uid(), type, name, visible: true, locked: false, opacity: 1, blend: 'source-over', clipTo: null, ver: 0, mask: null,
+    fx: fxDefaults(), adj: { b: 100, c: 100, s: 100, h: 0, blur: 0, gray: 0, sepia: 0, inv: 0 } };
 }
 function rasterL(name, d = S.doc) { const L = baseL('raster', name); L.canvas = mkCanvas(d.w, d.h); g2(L.canvas); L.x = 0; L.y = 0; return L; }
 function imageL(name, src, x, y, w, h, pixel) { const L = baseL('image', name); Object.assign(L, { src, x, y, w: w ?? src.width, h: h ?? src.height, rot: 0, flipX: false, flipY: false, pixel: !!pixel, srcVer: 0 }); return L; }
@@ -73,7 +72,14 @@ const MC = g2(mkCanvas(8, 8));
 function fontStr(L, k = 1) { return `${L.italic ? 'italic ' : ''}${L.bold ? '900 ' : ''}${Math.max(1, L.size * k)}px "${L.font}", sans-serif`; }
 function textLines(L) { return (L.caps ? L.text.toUpperCase() : L.text).split('\n'); }
 function setLS(c, v) { if ('letterSpacing' in c) c.letterSpacing = (v || 0) + 'px'; }
+function arcInfo(L) {
+  const s = (L.caps ? L.text.toUpperCase() : L.text).replace(/\n/g, ' '); MC.font = fontStr(L); setLS(MC, L.ls);
+  const ws = [...s].map(ch => MC.measureText(ch).width), W = ws.reduce((a, b) => a + b, 0); setLS(MC, 0);
+  const th = Math.max(0.05, Math.abs(L.arc) / 100 * Math.PI), R = W / th, sag = R * (1 - Math.cos(th / 2)), chord = th >= Math.PI ? 2 * R : 2 * R * Math.sin(th / 2);
+  return { s, ws, W, th, R, sag, chord };
+}
 function measureText(L) {
+  if (L.arc) { const a = arcInfo(L), pad = L.sw + 5; L.w = Math.ceil(a.chord + L.size + pad * 2 + L.extrude); L.h = Math.ceil(L.size * 1.15 + a.sag + pad * 2 + L.extrude + L.size * 0.25); return; }
   MC.font = fontStr(L); setLS(MC, L.ls); let w = 0; const lines = textLines(L);
   for (const s of lines) w = Math.max(w, MC.measureText(s || ' ').width);
   setLS(MC, 0);
@@ -115,7 +121,7 @@ function paintShape(c, L) {
   const w = L.w, h = L.h;
   if (L.shape === 'line') { shapePath(c, L, w, h); c.lineCap = 'round'; c.strokeStyle = L.fill; c.lineWidth = Math.max(2, h); c.stroke(); return; }
   shapePath(c, L, w, h);
-  if (!L.noFill) { c.fillStyle = L.grad ? vgrad(c, L.grad, 0, 0, 0, h) : L.fill; c.fill('evenodd'); }
+  if (!L.noFill) { c.fillStyle = L.grad ? gradBox(c, L.grad, L.gangle ?? 90, 0, 0, w, h) : L.fill; c.fill('evenodd'); }
   if (L.sw > 0) { c.lineJoin = 'round'; c.strokeStyle = L.stroke; c.lineWidth = L.sw; c.stroke(); }
 }
 function paintText(c, L) {
@@ -128,8 +134,21 @@ function paintText(c, L) {
     each((s, x, y) => c.fillText(s, x + e, y + e));
   }
   if (L.sw > 0) { c.strokeStyle = L.stroke; c.lineWidth = L.sw * 2; each((s, x, y) => c.strokeText(s, x, y)); }
-  c.fillStyle = L.grad ? vgrad(c, L.grad, 0, pad, 0, pad + lines.length * lh) : L.color; each((s, x, y) => c.fillText(s, x, y));
+  c.fillStyle = L.grad ? gradBox(c, L.grad, L.gangle ?? 90, 0, pad, L.w, lines.length * lh) : L.color; each((s, x, y) => c.fillText(s, x, y));
+  if (L.under || L.strike) {
+    const t = Math.max(1, L.size * 0.07);
+    each((s, x, y) => { const w = c.measureText(s).width, x0 = L.align === 'left' ? x : L.align === 'right' ? x - w : x - w / 2; if (L.under) c.fillRect(x0, y + L.size * 0.98, w, t); if (L.strike) c.fillRect(x0, y + L.size * 0.5, w, t); });
+  }
   setLS(c, 0);
+}
+function paintArcText(c, L) {
+  const a = arcInfo(L), pad = L.sw + 5, sg = L.arc > 0 ? 1 : -1, cx = (L.w - L.extrude) / 2, top = pad + L.size * 0.6;
+  const cy = sg > 0 ? top + a.R : top + a.sag - a.R;
+  c.font = fontStr(L); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.miterLimit = 2;
+  const run = (fn, e = 0) => { let acc = 0; a.ws.forEach((wch, i) => { const ang = -a.th / 2 + (acc + wch / 2) / a.W * a.th; acc += wch; const x = cx + a.R * Math.sin(ang) * 1, y = cy - sg * a.R * Math.cos(ang); c.save(); c.translate(x + e, y + e); c.rotate(sg * ang); fn(a.s[i]); c.restore(); }); };
+  for (let e = L.extrude; e > 0; e--) { c.fillStyle = L.exColor; c.strokeStyle = L.exColor; c.lineWidth = L.sw * 2; run(ch => { if (L.sw > 0) c.strokeText(ch, 0, 0); c.fillText(ch, 0, 0); }, e); }
+  if (L.sw > 0) { c.strokeStyle = L.stroke; c.lineWidth = L.sw * 2; run(ch => c.strokeText(ch, 0, 0)); }
+  c.fillStyle = L.grad ? gradBox(c, L.grad, L.gangle ?? 90, 0, 0, L.w, L.h) : L.color; run(ch => c.fillText(ch, 0, 0));
 }
 function bubblePath(c, L) {
   const w = L.w, h = L.h, cx = w / 2, cy = h / 2, tx = L.tx, ty = L.ty;
@@ -191,27 +210,36 @@ function outlined(src, sw, color) {
 }
 
 /* ---------- pictures (cached rendering of each layer) ---------- */
-const SKIP = new Set(['x', 'y', 'rot', 'opacity', 'blend', 'adj', '_c', 'canvas', 'src', 'visible', 'locked', 'name', 'id', 'clipTo', 'flipX', 'flipY', 'pixel']);
+const SKIP = new Set(['x', 'y', 'rot', 'opacity', 'blend', 'adj', '_c', 'canvas', 'src', 'visible', 'locked', 'name', 'id', 'clipTo', 'flipX', 'flipY', 'pixel', 'mask', 'children', 'fx']);
 function picKey(L, k) {
   const st = L.fx.stroke, sk = st.on ? `${st.w}|${st.color}` : '';
-  if (L.type === 'raster') return `r${L.ver}|${sk}`;
-  if (L.type === 'image') return `i${L.srcVer}|${sk}|${st.on ? Math.round(L.w) + 'x' + Math.round(L.h) : ''}`;
-  return k + JSON.stringify(L, (key, v) => (SKIP.has(key) || key === 'shadow' || key === 'glow') ? undefined : v);
+  if (L.type === 'raster') return `r${L.ver}|${sk}|${fxKey(L)}`;
+  if (L.type === 'image') return `i${L.srcVer}|${sk}|${st.on || hasStyles(L) ? Math.round(L.w) + 'x' + Math.round(L.h) : ''}|${fxKey(L)}`;
+  if (L.type === 'group') return `g${L.gver || 0}|${k}|${sk}|${fxKey(L)}|${Math.round(L.w)}x${Math.round(L.h)}`;
+  return k + JSON.stringify(L, (key, v) => SKIP.has(key) ? undefined : v) + sk + fxKey(L);
 }
 function getPic(L, k = 1) {
   const key = picKey(L, k); if (L._c && L._c.key === key) return L._c;
-  let cv, sx = 1, sy = 1, ox = 0, oy = 0;
+  let cv, sx = 1, sy = 1, ox = 0, oy = 0, own = false;
   if (L.type === 'raster') cv = L.canvas;
   else if (L.type === 'image') { cv = L.src; sx = L.src.width / L.w; sy = L.src.height / L.h; }
+  else if (L.type === 'group') {
+    const b = L.gb, kk = clamp(k * Math.max(L.w / b.w, L.h / b.h, 1), 0.1, 4); cv = mkCanvas(b.w * kk, b.h * kk); const c = g2(cv); c.scale(kk, kk); c.translate(-b.x, -b.y);
+    for (const ch of L.children) if (ch.type === 'adjust') applyAdjust(c, ch, kk, L.children); else drawLayer(c, ch, kk, L.children);
+    sx = cv.width / L.w; sy = cv.height / L.h; own = true;
+  }
   else {
     if (L.type === 'text') measureText(L);
-    let x0 = 0, y0 = 0, x1 = L.w, y1 = L.h; const m = (L.sw || 0) + 2 + (L.type === 'bubble' ? Math.min(L.w, L.h) * 0.16 : 0);
+    let x0 = 0, y0 = 0, x1 = L.w, y1 = L.h; const m = (L.type === 'icon' ? L.iw * Math.max(L.w, L.h) / 24 : (L.sw || 0)) + 2 + (L.type === 'bubble' ? Math.min(L.w, L.h) * 0.16 : 0);
     if (L.type === 'bubble') { x0 = Math.min(0, L.tx); y0 = Math.min(0, L.ty); x1 = Math.max(L.w, L.tx); y1 = Math.max(L.h, L.ty); }
     x0 -= m; y0 -= m; x1 += m; y1 += m;
     cv = mkCanvas((x1 - x0) * k, (y1 - y0) * k); const c = g2(cv); c.scale(k, k); c.translate(-x0, -y0);
-    if (L.type === 'text') paintText(c, L); else if (L.type === 'shape') paintShape(c, L); else if (L.type === 'bubble') paintBubble(c, L); else if (L.type === 'panel') paintPanel(c, L);
-    sx = sy = k; ox = x0; oy = y0;
+    if (L.type === 'text') (L.arc ? paintArcText : paintText)(c, L); else if (L.type === 'shape') paintShape(c, L); else if (L.type === 'bubble') paintBubble(c, L); else if (L.type === 'panel') paintPanel(c, L);
+    else if (L.type === 'path') paintPath(c, L); else if (L.type === 'icon') paintIcon(c, L);
+    sx = sy = k; ox = x0; oy = y0; own = true;
   }
+  if (hasStyles(L)) { cv = applyStyles(own ? cv : cloneCanvas(cv), L, (sx + sy) / 2); own = true; }
+  if (L.mask && L.mask.on) { cv = applyMaskPic(own ? cv : cloneCanvas(cv), L, sx, sy, ox, oy); own = true; }
   let pad = 0; const st = L.fx.stroke;
   if (st.on && st.w > 0 && L.type !== 'panel') { const px = st.w * sx; cv = outlined(cv, px, st.color); pad = Math.max(1, Math.round(px)); }
   L._c = { key, cv, sx, sy, ox, oy, pad }; return L._c;
@@ -224,7 +252,7 @@ function filterStr(a, k = 1) {
 }
 function drawBody(c, L, k) {
   if (L.type === 'raster') {
-    if (S.stroke && S.stroke.L === L) { c.drawImage(S.stroke.preview(), L.x, L.y); return; }
+    if (S.stroke && S.stroke.L === L) { const t = S.stroke.preview(); if (L.mask && L.mask.on) { const tc = g2(t); tc.globalCompositeOperation = 'destination-in'; tc.drawImage(L.mask.cv, 0, 0); tc.globalCompositeOperation = 'source-over'; } c.drawImage(t, L.x, L.y); return; }
     const p = getPic(L, k); c.drawImage(p.cv, L.x - p.pad, L.y - p.pad); return;
   }
   const p = getPic(L, k);
@@ -237,6 +265,7 @@ function drawBody(c, L, k) {
 }
 function drawLayer(c, L, k = 1, list = Ls()) {
   if (!L.visible || L.opacity <= 0) return;
+  if (L.type === 'adjust') return applyAdjust(c, L, k, list);
   c.save(); c.globalAlpha = L.opacity; c.globalCompositeOperation = L.blend;
   const f = filterStr(L.adj, k); if (f) c.filter = f;
   if (L.clipTo) { const P = findIn(list, L.clipTo); if (P && P.visible) { panelPath(c, P); c.clip(); } }
@@ -263,13 +292,17 @@ function renderDoc(d, k = 1, fi = d.fi, opt = {}) { const c = mkCanvas(d.w * k, 
 function cloneLayer(L, newId) {
   const n = { ...L, fx: JSON.parse(JSON.stringify(L.fx)), adj: { ...L.adj }, _c: null };
   if (L.grad) n.grad = [...L.grad];
+  if (L.mask) n.mask = { ...L.mask };
+  if (L.p) n.p = { ...L.p };
+  if (L.pts) n.pts = L.pts.map(q => ({ ...q }));
+  if (L.children) n.children = newId ? L.children.map(ch => cloneLayer(ch, true)) : L.children;
   if (newId) n.id = uid();
   return n;
 }
 function editRaster(L) { L.canvas = cloneCanvas(L.canvas); L.ver++; L._c = null; return g2(L.canvas); }
 function snapDoc(d = S.doc) { return { fi: d.fi, active: d.active, w: d.w, h: d.h, frames: d.frames.map(f => ({ id: f.id, layers: f.layers.map(l => cloneLayer(l)) })) }; }
 function restoreSnap(d, s) { d.fi = Math.min(s.fi, s.frames.length - 1); d.active = s.active; d.w = s.w; d.h = s.h; d.frames = s.frames.map(f => ({ id: f.id, layers: f.layers.map(l => cloneLayer(l)) })); }
-function pushHist() { const d = S.doc; if (!d) return; d.undo.push(snapDoc(d)); if (d.undo.length > 60) d.undo.shift(); d.redo = []; }
+function pushHist(label) { const d = S.doc; if (!d) return; const s = snapDoc(d); s.label = label || (TOOLS[S.tool] ? TOOLS[S.tool].n : 'Edit'); d.undo.push(s); if (d.undo.length > 60) d.undo.shift(); d.redo = []; }
 let _hp = 0;
 function touchHist() { const t = performance.now(); if (t - _hp > 700) pushHist(); _hp = t; }
 function undo() { const d = S.doc; if (!d || !d.undo.length) return toast('Nothing to undo'); d.redo.push(snapDoc(d)); restoreSnap(d, d.undo.pop()); afterRestore(); }
@@ -285,8 +318,15 @@ const DB = {
   all(store) { return this.tx(store, 'readonly', s => s.getAll()); },
   del(store, id) { return this.tx(store, 'readwrite', s => s.delete(id)); }
 };
-function serLayer(L) { const o = { ...L }; delete o._c; if (L.type === 'raster') o.canvas = L.canvas.toDataURL(); if (L.type === 'image') o.src = L.src.toDataURL(); return o; }
-async function deserLayer(o) { const L = { ...o }; if (o.type === 'raster') L.canvas = await urlToCanvas(o.canvas); if (o.type === 'image') L.src = await urlToCanvas(o.src); L._c = null; return L; }
+function serLayer(L) {
+  const o = { ...L }; delete o._c; if (L.type === 'raster') o.canvas = L.canvas.toDataURL(); if (L.type === 'image') o.src = L.src.toDataURL();
+  if (L.mask) o.mask = { ...L.mask, cv: L.mask.cv.toDataURL() }; if (L.children) o.children = L.children.map(serLayer); return o;
+}
+async function deserLayer(o) {
+  const L = { ...o }; if (o.type === 'raster') L.canvas = await urlToCanvas(o.canvas); if (o.type === 'image') L.src = await urlToCanvas(o.src);
+  if (o.mask && o.mask.cv) L.mask = { ...o.mask, cv: await urlToCanvas(o.mask.cv) }; if (o.children) L.children = await Promise.all(o.children.map(deserLayer));
+  L._c = null; ensureFx(L); return L;
+}
 function docThumb(d, max = 320) { const k = Math.min(max / d.w, max / d.h); const c = renderDoc(d, k, 0); return c.toDataURL('image/jpeg', 0.8); }
 function serDoc(d) {
   const keep = ['id', 'name', 'w', 'h', 'mode', 'pixel', 'fps', 'grid', 'gridSize', 'onion', 'tile', 'thirds', 'safe', 'active', 'created'];

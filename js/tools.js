@@ -5,6 +5,7 @@ const TOOLS = {
   select:   { n: 'Select area', k: 'M', i: 'square-dashed', h: 'Drag to select an area. Shift adds, Alt subtracts. Then paint, fill, delete or Lift it to its own layer.' },
   lasso:    { n: 'Lasso', k: 'L', i: 'lasso', h: 'Draw freely around what you want to select.' },
   wand:     { n: 'Magic wand', k: 'W', i: 'wand', h: 'Click a color to select everything similar. Turn up Tolerance to grab more.' },
+  qsel:     { n: 'Quick select', k: 'A', i: 'square-dashed-mouse-pointer', h: 'Paint over what you want to select. Alt + paint removes from the selection.' },
   crop:     { n: 'Crop', k: 'C', i: 'crop', h: 'Drag the area to keep, then press Enter or Apply crop.' },
   brush:    { n: 'Brush', k: 'B', i: 'brush', h: 'Paint on the selected paint layer. [ and ] change size. Shift + click draws a straight line.' },
   pencil:   { n: 'Pixel pencil', k: 'P', i: 'pencil', h: 'Crisp, hard pixels — perfect for game sprites. Turn on Mirror for symmetrical characters.' },
@@ -13,8 +14,10 @@ const TOOLS = {
   gradient: { n: 'Gradient', k: 'N', i: 'blend', h: 'Drag to blend from your main color to your second color.' },
   picker:   { n: 'Color picker', k: 'I', i: 'pipette', h: 'Click any color on the canvas to use it. Alt + click sets the second color.' },
   clone:    { n: 'Clone stamp', k: 'S', i: 'stamp', h: 'Alt + click the spot to copy from, then paint to copy it somewhere else.' },
+  heal:     { n: 'Healing brush', k: 'J', i: 'bandage', h: 'Paint over a spot, scratch or small object and it melts into its surroundings.' },
   retouch:  { n: 'Retouch', k: 'R', i: 'droplet', h: 'Smudge, blur, sharpen, lighten or darken by brushing over the picture.' },
   text:     { n: 'Text', k: 'T', i: 'type', h: 'Click to add text. Pick a ready-made style in Assets for an instant thumbnail look.' },
+  pen:      { n: 'Pen', k: 'Y', i: 'pen-tool', h: 'Click to add points, drag to curve. Click the first point to close, Enter to finish. Drag points of a selected path to edit it.' },
   shape:    { n: 'Shapes', k: 'U', i: 'shapes', h: 'Drag to draw a shape. Shift keeps it even, Alt draws from the center.' },
   bubble:   { n: 'Speech bubble', k: 'Q', i: 'message-circle', h: 'Drag to add a comic bubble, then drag the yellow dot to point the tail.' },
   panel:    { n: 'Comic panel', k: 'K', i: 'layout-panel-left', h: 'Drag to draw a comic panel. Ready layouts are in the Comic tab.' },
@@ -29,7 +32,7 @@ const unrot = (x, y, a) => rotv(x, y, -a);
 const normRect = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
 
 function setTool(t) {
-  if (!TOOLS[t]) return; S.tool = t; S.preview = null; drag = null;
+  if (!TOOLS[t]) return; if (S.tool === 'pen' && t !== 'pen' && S.penL) finishPen(); S.tool = t; S.preview = null; drag = null;
   if (t !== 'crop') S.cropRect = null;
   V.stage && (V.stage.style.cursor = { hand: 'grab', zoom: 'zoom-in', text: 'text', move: 'default' }[t] || 'crosshair');
   UI.toolChanged && UI.toolChanged();
@@ -269,8 +272,11 @@ H.gradient = {
   up() {
     const a = drag.a, b = S.preview.b; S.preview = null; const dist = Math.hypot(b.x - a.x, b.y - a.y); if (dist < 2) return;
     pushHist(); const d = S.doc, g = mkCanvas(d.w, d.h), gc = g2(g);
-    const gr = S.o.grad === 'radial' ? gc.createRadialGradient(a.x, a.y, 0, a.x, a.y, dist) : gc.createLinearGradient(a.x, a.y, b.x, b.y);
-    gr.addColorStop(0, S.fg); gr.addColorStop(1, S.o.gradT ? hexA(S.fg, 0) : S.bg); gc.fillStyle = gr; gc.fillRect(0, 0, d.w, d.h);
+    const t = S.o.grad, ang = Math.atan2(b.y - a.y, b.x - a.x);
+    const gr = t === 'radial' ? gc.createRadialGradient(a.x, a.y, 0, a.x, a.y, dist) : t === 'conic' && gc.createConicGradient ? gc.createConicGradient(ang, a.x, a.y) : t === 'reflect' ? gc.createLinearGradient(2 * a.x - b.x, 2 * a.y - b.y, b.x, b.y) : gc.createLinearGradient(a.x, a.y, b.x, b.y);
+    let cols = (typeof GRAD_PRESETS !== 'undefined' && GRAD_PRESETS[S.o.gpre]) || (S.o.gradT || S.o.gpre === 'Main → clear' ? [S.fg, hexA(S.fg, 0)] : [S.fg, S.bg]);
+    if (t === 'reflect') cols = [...cols.slice().reverse(), ...cols.slice(1)]; if (t === 'conic') cols = [...cols, cols[0]];
+    cols.forEach((col, i) => gr.addColorStop(i / (cols.length - 1), col)); gc.fillStyle = gr; gc.fillRect(0, 0, d.w, d.h);
     if (S.sel) { gc.globalCompositeOperation = 'destination-in'; gc.drawImage(S.sel.mask, 0, 0); }
     const c = editRaster(drag.L); c.globalAlpha = S.o.opacity; c.drawImage(g, -drag.L.x, -drag.L.y); c.globalAlpha = 1; markChanged();
   }
@@ -349,7 +355,7 @@ H.zoom = { down(p, e) { drag = null; zoomAt(S.zoom * (e.altKey ? 0.5 : 2), p.sx,
 function inBox(L, p) { const [x, y] = unrot(p.x - (L.x + L.w / 2), p.y - (L.y + L.h / 2), (L.rot || 0) * Math.PI / 180); return Math.abs(x) <= L.w / 2 + 2 && Math.abs(y) <= L.h / 2 + 2; }
 function hitLayer(p, list = Ls()) {
   for (let i = list.length - 1; i >= 0; i--) {
-    const l = list[i]; if (!l.visible || l.locked) continue;
+    const l = list[i]; if (!l.visible || l.locked || l.type === 'adjust') continue;
     if (l.type === 'raster') { const x = Math.floor(p.x - l.x), y = Math.floor(p.y - l.y); if (x < 0 || y < 0 || x >= l.canvas.width || y >= l.canvas.height) continue; if (g2(l.canvas).getImageData(x, y, 1, 1).data[3] > 16) return l; }
     else if (inBox(l, p)) return l;
   }
@@ -382,7 +388,7 @@ function transformDrag(L, g, p, e) {
   const hx = { nw: -1, n: 0, ne: 1, e: 1, se: 1, s: 0, sw: -1, w: -1 }[g.h], hy = { nw: -1, n: -1, ne: -1, e: 0, se: 1, s: 1, sw: 1, w: 0 }[g.h];
   const ax = -hx * o.w / 2, ay = -hy * o.h / 2; let nw = o.w, nh = o.h;
   if (hx) nw = Math.max(4, (loc[0] - ax) * hx); if (hy) nh = Math.max(4, (loc[1] - ay) * hy);
-  const prop = (L.type === 'image' || L.type === 'text') ? !e.shiftKey : e.shiftKey;
+  const prop = ['image', 'text', 'icon', 'group'].includes(L.type) ? !e.shiftKey : e.shiftKey;
   if (prop && hx && hy) { const f = Math.max(nw / o.w, nh / o.h); nw = o.w * f; nh = o.h * f; }
   if (L.type === 'text') { L.size = Math.max(4, Math.round(o.size * nw / o.w * 10) / 10); measureText(L); nw = L.w; nh = L.h; }
   const ncx = hx ? ax + hx * nw / 2 : 0, ncy = hy ? ay + hy * nh / 2 : 0, [rx, ry] = rotv(ncx, ncy, rad);
@@ -397,13 +403,18 @@ H.move = {
     if (S.sel && L && L.type === 'raster' && inSel(p)) { Ops.floatSel(); L = AL(); }
     else {
       const hit = S.o.autoSel ? hitLayer(p) : null;
-      if (hit) { L = hit; if (d.active !== hit.id) { d.active = hit.id; UI.changed(true); } }
+      if (hit) {
+        if (e.shiftKey || e.ctrlKey || e.metaKey) { if (d.active && d.active !== hit.id) S.multi.add(d.active); S.multi.delete(hit.id); }
+        else if (!S.multi.has(hit.id)) S.multi.clear(); else { S.multi.delete(hit.id); if (d.active) S.multi.add(d.active); }
+        L = hit; if (d.active !== hit.id) { d.active = hit.id; } UI.changed(true);
+      }
+      else if (L && L.type === 'adjust') { drag = null; return; }
       else if (!L || isObj(L) && !inBox(L, p)) { drag = null; return; }
     }
     if (!L || L.locked) { if (L && L.locked) toast('“' + L.name + '” is locked — unlock it in Layers to move it'); drag = null; return; }
     pushHist(); drag.pushed = true;
     if (e.altKey) { const c = cloneLayer(L, true); c.name = L.name + ' copy'; addLayer(c); L = c; UI.changed(true); }
-    Object.assign(drag, { L, a: p, o: { x: L.x, y: L.y }, moved: false });
+    Object.assign(drag, { L, a: p, o: { x: L.x, y: L.y }, moved: false, others: selLayers().filter(l => l !== L && !l.locked && l.type !== 'adjust').map(l => ({ l, x: l.x, y: l.y })) });
   },
   move(p, e) {
     const L = drag.L; if (!L) return;
@@ -412,7 +423,8 @@ H.move = {
     let nx = drag.o.x + dx, ny = drag.o.y + dy;
     if (L.type === 'raster' || S.doc.pixel) { nx = Math.round(nx); ny = Math.round(ny); }
     if (S.o.snap && !e.ctrlKey) [nx, ny] = snapPos(L, nx, ny);
-    if (Math.abs(dx) + Math.abs(dy) > 0.5) drag.moved = true; L.x = nx; L.y = ny; req();
+    if (Math.abs(dx) + Math.abs(dy) > 0.5) drag.moved = true; L.x = nx; L.y = ny;
+    for (const o of drag.others || []) { o.l.x = o.x + nx - drag.o.x; o.l.y = o.y + ny - drag.o.y; } req();
   },
   up() {
     S.guides = []; const L = drag.L; if (!L) return;
@@ -450,16 +462,19 @@ function drawOverlay() {
       const q = normRect(P.a, P.b), [x, y] = toScr(q.x, q.y), w = q.w * z, h = q.h * z;
       if (P.kind === 'crop') { c.fillStyle = 'rgba(10,10,16,.6)'; c.beginPath(); c.rect(X0, Y0, dw, dh); c.rect(x, y, w, h); c.fill('evenodd'); c.strokeStyle = 'rgba(255,255,255,.5)'; for (const f of [1 / 3, 2 / 3]) { line(x + w * f, y, x + w * f, y + h); line(x, y + h * f, x + w, y + h * f); } c.strokeStyle = '#fff'; c.lineWidth = 2; c.strokeRect(x, y, w, h); c.font = '600 12px Outfit,sans-serif'; c.fillStyle = '#fff'; c.fillText(`${Math.round(q.w)} × ${Math.round(q.h)}`, x + 6, y - 8); }
       else { c.setLineDash([5, 4]); c.lineDashOffset = -performance.now() / 50; c.strokeStyle = '#fff'; c.beginPath(); if (P.shape === 'ellipse') c.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 7); else c.rect(x + 0.5, y + 0.5, w, h); c.stroke(); c.strokeStyle = '#000'; c.lineDashOffset += 4.5; c.stroke(); }
-    } else if (P.kind === 'lasso') { c.setLineDash([5, 4]); c.strokeStyle = '#fff'; c.beginPath(); P.pts.forEach((q, i) => { const [x, y] = toScr(q.x, q.y); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); }
+    } else if (P.kind === 'qsel') { c.globalAlpha = 0.4; c.imageSmoothingEnabled = S.zoom < 1; c.drawImage(P.cv, X0, Y0, dw, dh); c.globalAlpha = 1; }
+    else if (P.kind === 'lasso') { c.setLineDash([5, 4]); c.strokeStyle = '#fff'; c.beginPath(); P.pts.forEach((q, i) => { const [x, y] = toScr(q.x, q.y); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); }
     else if (P.kind === 'line') { const [ax, ay] = toScr(P.a.x, P.a.y), [bx, by] = toScr(P.b.x, P.b.y); c.strokeStyle = '#fff'; c.lineWidth = 2; line(ax, ay, bx, by); c.fillStyle = S.fg; c.beginPath(); c.arc(ax, ay, 6, 0, 7); c.fill(); c.stroke(); c.fillStyle = S.o.gradT ? 'transparent' : S.bg; c.beginPath(); c.arc(bx, by, 6, 0, 7); c.fill(); c.stroke(); }
     c.restore();
   }
   if (S.guides.length) { c.save(); c.strokeStyle = '#ff5c8a'; c.lineWidth = 1; for (const g of S.guides) { if (g.v !== undefined) { const x = Math.round(X0 + g.v * z) + 0.5; line(x, 0, x, r.height); } else { const y = Math.round(Y0 + g.h * z) + 0.5; line(0, y, r.width, y); } } c.restore(); }
   const L = AL();
   if (L && S.tool === 'move' && !S.playing && isObj(L)) drawBox(c, L);
+  if (S.tool === 'move' && S.multi.size) for (const l of selLayers()) if (l !== L && isObj(l)) { const a = (l.rot || 0) * Math.PI / 180, cx = l.x + l.w / 2, cy = l.y + l.h / 2; c.save(); c.strokeStyle = 'rgba(77,215,255,.75)'; c.setLineDash([5, 3]); c.beginPath(); [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, v], i) => { const [rx, ry] = rotv(u * l.w / 2, v * l.h / 2, a), [x, y] = toScr(cx + rx, cy + ry); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath(); c.stroke(); c.restore(); }
+  if (S.tool === 'pen') drawPenOverlay(c);
   if (S.tool === 'clone' && S.cloneSrc) { const s = S.stroke, q = s && S.cloneCur ? { x: S.cloneCur.x + s.off.x, y: S.cloneCur.y + s.off.y } : S.cloneSrc; const [x, y] = toScr(q.x, q.y); c.strokeStyle = '#fff'; c.lineWidth = 1.5; line(x - 8, y, x + 8, y); line(x, y - 8, x, y + 8); c.strokeStyle = '#000'; c.beginPath(); c.arc(x, y, 5, 0, 7); c.stroke(); }
-  if (S.cursorIn && S.cursor && ['brush', 'pencil', 'eraser', 'clone', 'retouch'].includes(S.tool)) {
-    const kind = ['clone', 'retouch'].includes(S.tool) ? 'round' : brushKind();
+  if (S.cursorIn && S.cursor && ['brush', 'pencil', 'eraser', 'clone', 'retouch', 'heal', 'qsel'].includes(S.tool)) {
+    const kind = ['clone', 'retouch', 'heal', 'qsel'].includes(S.tool) ? 'round' : brushKind();
     c.save(); c.lineWidth = 1;
     if (kind === 'pixel') { const n = Math.max(1, Math.round(S.o.size)), x = Math.floor(S.cursor.x) - (n >> 1), y = Math.floor(S.cursor.y) - (n >> 1), [sx, sy] = toScr(x, y); c.strokeStyle = '#000'; c.strokeRect(sx - 0.5, sy - 0.5, n * z + 1, n * z + 1); c.strokeStyle = '#fff'; c.strokeRect(sx + 0.5, sy + 0.5, n * z - 1, n * z - 1); }
     else { const [sx, sy] = toScr(S.cursor.x, S.cursor.y), rr = Math.max(2, S.o.size * z / 2); c.strokeStyle = 'rgba(0,0,0,.8)'; c.beginPath(); c.arc(sx, sy, rr + 1, 0, 7); c.stroke(); c.strokeStyle = '#fff'; c.beginPath(); c.arc(sx, sy, rr, 0, 7); c.stroke(); }
