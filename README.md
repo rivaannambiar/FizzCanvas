@@ -1,4 +1,4 @@
-# Fizz Canvas
+# Fizz Canvas!
 
 A free, in-browser photo editor for **video thumbnails**, **game art** and **comics**, with a way to combine all three. There's nothing to install: open `index.html` or host it on GitHub Pages.
 
