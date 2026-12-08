@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fizz Canvas</title>
+<meta name="claude:search" content="Fizz Canvas is a free browser photo editor for video thumbnails, pixel game art and comic strips. You work with layers, brushes, selections, filters, text styles, speech bubbles, comic panels and animation frames, then export PNG, JPG, sprite sheets or video. It has a dark, rounded interface with playful animations, similar to desktop photo editors but beginner friendly.">
+<meta name="description" content="Free in-browser editor for thumbnails, game art and comics.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff5c8a'/%3E%3Ccircle cx='24' cy='38' r='10' fill='%23fff'/%3E%3Ccircle cx='40' cy='22' r='7' fill='%23ffc83d'/%3E%3Ccircle cx='44' cy='44' r='4' fill='%234dd7ff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Bebas+Neue&family=Bungee&family=Comic+Neue:wght@400;700&family=Creepster&family=Lobster&family=Luckiest+Guy&family=Montserrat:wght@400;900&family=Oswald:wght@400;700&family=Outfit:wght@400;500;600;800&family=Permanent+Marker&family=Pixelify+Sans:wght@400;700&family=Poppins:wght@400;900&family=Press+Start+2P&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- ============ HOME ============ -->
+<div id="home" class="screen">
+  <header class="hero">
+    <div id="bubbles" class="bubbles" aria-hidden="true"></div>
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="18" fill="#ff5c8a"/><circle cx="24" cy="38" r="11" fill="#fff"/><circle cx="41" cy="21" r="7" fill="#ffc83d"/><circle cx="45" cy="44" r="4.5" fill="#4dd7ff"/></svg>
+      <h1>Fizz Canvas</h1>
+    </div>
+    <p class="lede">Thumbnails, game art and comics in one editor. It runs in your browser, it's free, and your projects stay on this device.</p>
+    <div class="hero-actions">
+      <button id="hOpen" class="btn primary big"><i data-lucide="image-up"></i>Open an image</button>
+      <button id="hProj" class="btn ghost big"><i data-lucide="folder-open"></i>Open project file</button>
+      <button id="hTour" class="btn ghost big"><i data-lucide="map"></i>Take the tour</button>
+    </div>
+  </header>
+
+  <section id="recentSec" class="hsec hidden">
+    <div class="hsh"><h2>Pick up where you left off</h2><p>Saved automatically on this device</p></div>
+    <div id="recent" class="rgrid"></div>
+  </section>
+
+  <div id="homeCats"></div>
+
+  <section class="hsec">
+    <div class="hsh"><h2>Custom size</h2><p>Any canvas, any mode</p></div>
+    <div class="custom">
+      <label class="f fn"><span>Width</span><input id="cW" type="number" value="1280" min="1" max="8000"></label>
+      <label class="f fn"><span>Height</span><input id="cH" type="number" value="720" min="1" max="8000"></label>
+      <label class="f"><span>Mode</span><select id="cM"><option value="thumb">Thumbnail</option><option value="game">Game art</option><option value="comic">Comic</option></select></label>
+      <label class="chk"><input id="cP" type="checkbox"><span>Pixel art</span></label>
+      <label class="chk"><input id="cT" type="checkbox"><span>See-through background</span></label>
+      <button id="customGo" class="btn primary"><i data-lucide="plus"></i>Create</button>
+    </div>
+  </section>
+  <footer class="hfoot">Drop an image anywhere on this page to start editing it.</footer>
+</div>
+
+<!-- ============ EDITOR ============ -->
+<div id="editor" class="screen hidden">
+  <header id="topbar">
+    <button id="homeBtn" class="logo" aria-label="Home" title="All projects">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="18" fill="#ff5c8a"/><circle cx="24" cy="38" r="11" fill="#fff"/><circle cx="41" cy="21" r="7" fill="#ffc83d"/><circle cx="45" cy="44" r="4.5" fill="#4dd7ff"/></svg>
+    </button>
+    <nav id="menus" aria-label="Menus"></nav>
+    <div id="tabs"></div>
+    <span id="savedTag">Saved</span>
+    <div id="modeSeg" class="seg" role="group" aria-label="Mode">
+      <button data-mode="thumb"><i data-lucide="monitor-play"></i><span>Thumbnail</span></button>
+      <button data-mode="game"><i data-lucide="gamepad-2"></i><span>Game art</span></button>
+      <button data-mode="comic"><i data-lucide="message-square"></i><span>Comic</span></button>
+    </div>
+    <button id="undoBtn" class="ib" aria-label="Undo" title="Undo · Ctrl+Z"><i data-lucide="undo-2"></i></button>
+    <button id="redoBtn" class="ib" aria-label="Redo" title="Redo · Ctrl+Shift+Z"><i data-lucide="redo-2"></i></button>
+    <button id="sendBtn" class="btn ghost"><i data-lucide="combine"></i><span>Send to</span></button>
+    <button id="exportBtn" class="btn primary"><i data-lucide="download"></i><span>Export</span></button>
+  </header>
+  <div id="optbar"></div>
+  <div id="work">
+    <aside id="toolbar">
+      <div id="tools"></div>
+      <div class="colors">
+        <button id="bgSw" class="csw bg" aria-label="Second color"></button>
+        <button id="fgSw" class="csw fg" aria-label="Main color"></button>
+        <button id="swap" class="ib sm" aria-label="Swap colors" title="Swap · X"><i data-lucide="arrow-left-right"></i></button>
+      </div>
+    </aside>
+    <main id="stage">
+      <canvas id="view"></canvas>
+      <canvas id="ov"></canvas>
+      <div id="dropHint"><i data-lucide="image-down"></i><span>Drop to add</span></div>
+    </main>
+    <aside id="side">
+      <nav id="ptabs"></nav>
+      <div id="pbody"></div>
+      <div id="layersHead">
+        <b>Layers</b>
+        <div>
+          <button id="lAdd" class="ib sm" title="New paint layer" aria-label="New layer"><i data-lucide="plus"></i></button>
+          <button id="lDup" class="ib sm" title="Duplicate" aria-label="Duplicate"><i data-lucide="copy"></i></button>
+          <button id="lMerge" class="ib sm" title="Merge down" aria-label="Merge down"><i data-lucide="merge"></i></button>
+          <button id="lUp" class="ib sm" title="Bring forward" aria-label="Bring forward"><i data-lucide="chevron-up"></i></button>
+          <button id="lDown" class="ib sm" title="Send backward" aria-label="Send backward"><i data-lucide="chevron-down"></i></button>
+          <button id="lDel" class="ib sm" title="Delete layer" aria-label="Delete layer"><i data-lucide="trash-2"></i></button>
+        </div>
+      </div>
+      <div id="layers"></div>
+    </aside>
+  </div>
+  <div id="timeline" class="hidden"></div>
+  <footer id="status">
+    <div id="swatches"></div>
+    <p id="hint"></p>
+    <div class="zoom">
+      <button id="zOut" class="ib sm" aria-label="Zoom out"><i data-lucide="minus"></i></button>
+      <span id="zoomv">100%</span>
+      <button id="zIn" class="ib sm" aria-label="Zoom in"><i data-lucide="plus"></i></button>
+      <button id="zFit" class="ib sm" aria-label="Fit" title="Fit · Ctrl+0"><i data-lucide="scan"></i></button>
+    </div>
+  </footer>
+</div>
+
+<div id="menuPop" class="hidden"></div>
+<div id="modal" class="hidden"><div class="mcard"></div></div>
+<div id="tour" class="hidden"></div>
+<div id="toasts" aria-live="polite"></div>
+<input type="file" id="fileIn" multiple accept="image/*,.json,application/json" hidden>
+
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/ops.js"></script>
+<script src="js/templates.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
